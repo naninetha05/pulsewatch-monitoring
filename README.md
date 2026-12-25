@@ -85,7 +85,7 @@ Read the [upgrade and deployment guide](OPERATIONS.md) before switching versions
 | Detection | Two consecutive unhealthy samples by default, optional failure ratio, configurable recovery | Staleness needs a running worker and external watchdog |
 | Alerts | HTTPS webhooks, Slack, Discord, Telegram, SMTP, quiet hours and reminders | Configure channels separately. Delivery can repeat after a transport failure |
 | Access | Admin, editor, viewer, expiring keys and TOTP sessions | Per-process quotas, TLS and trusted proxy configuration are external |
-| Reports | Hourly totals, recent chart, CSV and one optional public status page | Sample-based uptime, maintenance samples still count |
+| Reports | Hourly totals, recent chart, CSV and one optional public status page | Sample-based uptime, new maintenance samples are excluded |
 
 ## What a result means
 

@@ -26,7 +26,7 @@ def aggregate(db: Session, days: int, ids: list[int]):
             func.sum(case((Metric.up.is_(True), 1), else_=0)),
             func.sum(Metric.latency_ms),
         )
-        .where(Metric.recorded_at >= start)
+        .where(Metric.maintenance.is_(False), Metric.recorded_at >= start)
         .group_by(Metric.monitor_id)
     )
     # Fallback for bulk-imported monitors with no materialized history.
@@ -52,7 +52,11 @@ def series(db: Session, days: int):
     # Correlated, index-backed top 60 per monitor. One round trip on both supported engines.
     recent = (
         select(Metric.latency_ms.label("value"))
-        .where(Metric.monitor_id == Monitor.id, Metric.recorded_at >= utcnow() - timedelta(days=days))
+        .where(
+            Metric.monitor_id == Monitor.id,
+            Metric.maintenance.is_(False),
+            Metric.recorded_at >= utcnow() - timedelta(days=days),
+        )
         .order_by(Metric.recorded_at.desc(), Metric.id.desc())
         .limit(60)
         .correlate(Monitor)

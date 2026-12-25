@@ -23,6 +23,12 @@ Use a TLS reverse proxy, restricted network access and private secret storage.
 The worker and API need matching database and encryption settings. Keep clocks
 synchronized. Loss of the encryption key prevents TOTP and channel decryption.
 
+To correct a bad sample while writers are stopped, first back up the database.
+Run `python -m app.sample_admin --monitor 1 --sample 42 --backup sample-42.json --confirm`
+with the actual IDs and a new private file. This removes one sample, adjusts its
+hourly total and records an audit entry. Existing incident and delivery history
+stays intact. Restart the API to refresh cached public data.
+
 ## Accounts
 
 Protected routes accept X-API-Key or a bearer session. Without configured credentials they reject requests.
@@ -146,8 +152,7 @@ POST /api/v1/monitors/{id}/maintenance accepts start and end as UTC Unix
 seconds plus a note. The maximum duration defaults to seven days
 (PULSEWATCH_MAINTENANCE_MAX_DAYS). List with GET /api/v1/maintenance and
 PATCH or DELETE /api/v1/maintenance/{window_id}. Public snapshots can lag by
-PULSEWATCH_PUBLIC_CACHE_SECONDS (default 10). HTTP senders should pause too, since externally submitted
-samples still count toward reported uptime. Set PULSEWATCH_PUBLIC_IDS to a
+PULSEWATCH_PUBLIC_CACHE_SECONDS (default 10). External samples submitted during active maintenance remain in raw history but are excluded from uptime, charts and confirmation streaks. Editing a window never rewrites older samples. Set PULSEWATCH_PUBLIC_IDS to a
 JSON list such as [1,3] and PULSEWATCH_BRAND to your organization name.
 Share /status through your own HTTPS domain. Public names, maintenance notes
 and incident history must contain no secrets. Remove IDs before deleting monitors.

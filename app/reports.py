@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import io
 import json
 import time
@@ -6,7 +7,7 @@ from threading import Lock
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -130,7 +131,12 @@ def report_data(db, days, public=False, detail=False):
             continue
         data = totals.get(mid, dict(samples=0, uptime=None, latency=None))
         latest = row["latest"]
-        anomaly = bool(latest and data["samples"] >= 5 and latest.latency_ms > max(100, data["latency"] * 3))
+        anomaly = bool(
+            latest
+            and not latest.maintenance
+            and data["samples"] >= 5
+            and latest.latency_ms > max(100, data["latency"] * 3)
+        )
         result.append(
             dict(
                 id=mid,
@@ -194,15 +200,30 @@ def invalidate():
         _cache.clear()
 
 
-@router.get("/public/status", dependencies=[Depends(public_limit)])
-def public(db: Session = Depends(get_db)) -> PublicStatus:
+@router.get(
+    "/public/status",
+    dependencies=[Depends(public_limit)],
+    response_model=PublicStatus,
+    responses={304: {"description": "Unchanged snapshot"}},
+)
+def public(request: Request, response: Response, db: Session = Depends(get_db)) -> PublicStatus | Response:
+    snapshot, remaining = public_snapshot(db)
+    etag = 'W/"' + hashlib.sha256(snapshot.model_dump_json().encode()).hexdigest() + '"'
+    headers = {"ETag": etag, "Cache-Control": f"public, max-age={remaining}, must-revalidate"}
+    if etag in [v.strip() for v in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=headers)
+    response.headers.update(headers)
+    return snapshot
+
+
+def public_snapshot(db: Session) -> tuple[PublicStatus, int]:
     if not settings.public_ids:
         raise HTTPException(404, "Public status disabled")
     key = (settings.brand, tuple(settings.public_ids))
     with _guard:
         cached = _cache.get(key)
         if cached and cached[0] > time.monotonic():
-            return cached[1]
+            return cached[1], max(0, int(cached[0] - time.monotonic()))
         snapshot = PublicStatus.model_validate(
             {
                 "brand": settings.brand,
@@ -219,7 +240,7 @@ def public(db: Session = Depends(get_db)) -> PublicStatus:
         )
         _cache.clear()
         _cache[key] = (time.monotonic() + settings.public_cache_seconds, snapshot)
-        return snapshot
+        return snapshot, settings.public_cache_seconds
 
 
 class Question(BaseModel):

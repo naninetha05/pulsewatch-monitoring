@@ -52,6 +52,7 @@ class MetricOut(MetricIn):
     status_code: int
     up: bool
     recorded_at: Timestamp
+    maintenance: bool
 
 
 class AlertOut(BaseModel):

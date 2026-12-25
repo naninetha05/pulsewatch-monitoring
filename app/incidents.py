@@ -55,16 +55,21 @@ def record(db: Session, monitor: Monitor, metric: Metric) -> Metric:
     # Lock the monitor before evaluating a streak or updating a shared rollup.
     db.execute(update(Monitor).where(Monitor.id == monitor.id).values(enabled=Monitor.enabled))
     db.refresh(monitor)
+    now = time.time()
+    metric.maintenance = (
+        db.scalar(
+            select(Maintenance.id).where(
+                Maintenance.monitor_id == monitor.id, Maintenance.start <= now, Maintenance.end > now
+            )
+        )
+        is not None
+    )
     db.add(metric)
     db.flush()
-    rollup(db, metric)
-    now = time.time()
-    if monitor.enabled and not db.scalar(
-        select(Maintenance.id).where(
-            Maintenance.monitor_id == monitor.id, Maintenance.start <= now, Maintenance.end > now
-        )
-    ):
-        evaluate(db, monitor, metric)
+    if not metric.maintenance:
+        rollup(db, metric)
+        if monitor.enabled:
+            evaluate(db, monitor, metric)
     db.commit()
     return metric
 
@@ -79,7 +84,7 @@ def evaluate(db: Session, monitor: Monitor, metric: Metric):
         metric,
         *db.scalars(
             select(Metric)
-            .where(Metric.monitor_id == monitor.id, Metric.id < metric.id)
+            .where(Metric.monitor_id == monitor.id, Metric.id < metric.id, Metric.maintenance.is_(False))
             .order_by(Metric.id.desc())
             .limit(size - 1)
         ),

@@ -124,7 +124,12 @@ def test_maintenance_lifecycle(client):
     url = API + "/maintenance/" + str(saved["id"])
     assert client.patch(url, json={"note": "OS upgrade"}).json()["note"] == "OS upgrade"
     assert client.get(API + "/overview").json()[0]["state"] == "Maintenance"
+    assert post(client, mid, 503)["maintenance"]
+    assert client.get(API + "/report").json()[0]["samples"] == 0
     assert client.delete(url).status_code == 204
+    post(client, mid, 503)
+    assert active(client) == []
+    assert client.get(API + "/report").json()[0]["samples"] == 1
     assert client.delete(url).status_code == 404
     assert client.get(API + "/maintenance").json() == []
 
@@ -148,7 +153,9 @@ def test_dashboard_queries_and_public_cache(client, monkeypatch):
         monkeypatch.setattr(settings, "public_ids", ids[:1])
         assert len(client.get("/public/status").json()["services"]) == 1
         statements.clear()
-        assert client.get("/public/status").status_code == 200
+        snapshot = client.get("/public/status")
+        assert snapshot.status_code == 200
+        assert client.get("/public/status", headers={"If-None-Match": snapshot.headers["etag"]}).status_code == 304
         assert not statements
         reports.invalidate()
         assert client.get("/public/status").status_code == 200
@@ -160,7 +167,18 @@ def test_dashboard_queries_and_public_cache(client, monkeypatch):
 def test_delete_and_recreate(client):
     mid = create(client)
     post(client, mid)
-    assert client.delete(f"{MON}/{mid}").status_code == 204
+    sql = []
+
+    def capture(conn, cursor, statement, *args):
+        sql.append(statement)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        assert client.delete(f"{MON}/{mid}").status_code == 204
+        assert len(sql) <= 12
+        assert not any("FROM metrics" in q and q.startswith("SELECT") for q in sql)
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
     assert create(client) > mid
     assert client.post(f"{MON}/{mid}/metrics", json=dict(status_code=200, latency_ms=5)).status_code == 404
 
@@ -187,3 +205,21 @@ def test_openapi(client):
             for status, response in operation["responses"].items():
                 if status in ("200", "201"):
                     assert all(media.get("schema") for media in response["content"].values()), path
+
+
+def test_sample_correction(client, tmp_path):
+    import pytest
+
+    from app.sample_admin import remove
+
+    backup = tmp_path / "sample.json"
+    mid = create(client)
+    first = post(client, mid)["id"]
+    second = post(client, mid, 503)["id"]
+    remove(mid, second, backup)
+    assert client.get(API + "/report").json()[0]["uptime"] == 100
+    with pytest.raises(FileExistsError):
+        remove(mid, first, backup)
+    assert len(client.get(f"{MON}/{mid}/metrics").json()) == 1
+    remove(mid, first, tmp_path / "last.json")
+    assert client.get(API + "/report").json()[0]["samples"] == 0

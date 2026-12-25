@@ -31,6 +31,7 @@ class Metric(Base):
         CheckConstraint("latency_ms >= 0 AND latency_ms <= 600000", name="ck_metric_latency"),
         Index("ix_metric_monitor_time", "monitor_id", "recorded_at", "id"),
     )
+    maintenance: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     check_kind: Mapped[str] = mapped_column(default="http", server_default="http")
     outcome: Mapped[str] = mapped_column(default="unknown", server_default="unknown")
     reason: Mapped[str] = mapped_column(default="", server_default="")

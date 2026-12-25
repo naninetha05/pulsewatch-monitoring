@@ -26,7 +26,7 @@ def require_schema():
         schema = inspect(db)
         if not schema.has_table("worker_states") or (
             not schema.has_table("alembic_version")
-            or db.scalar(text("SELECT version_num FROM alembic_version")) != "reliability_02"
+            or db.scalar(text("SELECT version_num FROM alembic_version")) != "reliability_03"
         ):
             raise RuntimeError(
                 "PulseWatch schema is missing or outdated. Run python -m alembic upgrade head before startup."

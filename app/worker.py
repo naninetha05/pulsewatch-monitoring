@@ -127,7 +127,7 @@ def _perform_claimed(m: Monitor, policy: Policy | None, key: str, token: str) ->
             last = (
                 db.scalar(
                     select(Metric.recorded_at)
-                    .where(Metric.monitor_id == m.id, Metric.up.is_(True))
+                    .where(Metric.monitor_id == m.id, Metric.up.is_(True), Metric.maintenance.is_(False))
                     .order_by(Metric.id.desc())
                     .limit(1)
                 )
