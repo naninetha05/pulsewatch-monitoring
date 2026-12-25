@@ -1,0 +1,20 @@
+groups:
+  - name: pulsewatch
+    rules:
+      - alert: PulseWatchWorkerMissing
+        expr: time() - pulsewatch_worker_last_seen_seconds > 60 or absent(pulsewatch_worker_last_seen_seconds)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: PulseWatch has stopped reporting worker heartbeats.
+      - alert: PulseWatchStale
+        expr: pulsewatch_stale_monitors > 0
+        for: 1m
+        labels:
+          severity: warning
+      - alert: PulseWatchDeliveryFailures
+        expr: sum by (instance) (pulsewatch_channel_failures) > 0
+        for: 1m
+        labels:
+          severity: warning

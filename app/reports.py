@@ -2,20 +2,22 @@ import csv
 import io
 import json
 import time
-from datetime import timedelta
-from typing import Literal
+from threading import Lock
+from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, Field
-from sqlalchemy import case, func, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import Event, Maintenance, Metric, utcnow
-from app.routers.monitors import _get_monitor, overview
-from app.security import require_api_key
+from app.history import aggregate, series
+from app.models import Event, Maintenance
+from app.routers.monitors import _get_monitor, service_rows
+from app.schemas import EventOut
+from app.security import public_limit, require_admin, require_api_key
 
 router = APIRouter()
 private = APIRouter(prefix="/api/v1", dependencies=[Depends(require_api_key)])
@@ -27,38 +29,102 @@ class Window(BaseModel):
     note: str = Field(max_length=200)
 
 
-@private.post("/monitors/{mid}/maintenance")
+class WindowOut(Window):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    monitor_id: int
+
+
+class Change(BaseModel):
+    start: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    end: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    note: str | None = Field(default=None, max_length=200)
+
+
+class Report(BaseModel):
+    id: int
+    name: str
+    state: str
+    last_report: str | None
+    samples: int
+    uptime: float | None
+    latency: float | None
+    anomaly: bool
+
+
+class Chart(Report):
+    series: list[float]
+    check_kind: str | None
+    reason: str | None
+    status_code: int | None
+
+
+class PublicStatus(BaseModel):
+    brand: str
+    services: list[Report]
+    events: list[EventOut]
+    maintenance: list[WindowOut]
+
+
+class Dashboard(PublicStatus):
+    services: list[Chart]  # type: ignore[assignment]
+
+
+def validate_window(window: Window):
+    if (
+        window.end <= max(window.start, time.time())
+        or window.end - window.start > settings.maintenance_max_days * 86400
+    ):
+        raise HTTPException(422, "Invalid or excessive maintenance window")
+
+
+@private.post("/monitors/{mid}/maintenance", response_model=WindowOut)
 def schedule(mid: int, window: Window, db: Session = Depends(get_db)):
     _get_monitor(db, mid)
-    if window.end <= max(window.start, time.time()):
-        raise HTTPException(422, "Invalid window")
-    entry = Maintenance(monitor_id=mid, **window.model_dump())
-    db.add(entry)
+    validate_window(window)
+    item = Maintenance(monitor_id=mid, **window.model_dump())
+    db.add(item)
     db.commit()
-    return entry
+    invalidate()
+    return item
 
 
-def aggregate(db, days):
-    stats = (
-        select(
-            Metric.monitor_id,
-            func.count().label("samples"),
-            func.avg(case((Metric.up.is_(True), 100.0), else_=0.0)).label("uptime"),
-            func.avg(Metric.latency_ms).label("latency"),
-        )
-        .where(Metric.recorded_at >= utcnow() - timedelta(days=days))
-        .group_by(Metric.monitor_id)
-    )
-    return {
-        r.monitor_id: dict(samples=r.samples, uptime=round(float(r.uptime), 3), latency=round(float(r.latency), 1))
-        for r in db.execute(stats)
-    }
+@private.get("/maintenance", response_model=list[WindowOut])
+def windows(db: Session = Depends(get_db)):
+    return db.scalars(select(Maintenance).order_by(Maintenance.start.desc())).all()
 
 
-def report_data(db, days, public=False):
-    totals = aggregate(db, days)
+def get_window(db: Session, ident: int) -> Maintenance:
+    item = db.get(Maintenance, ident)
+    if not item:
+        raise HTTPException(404, "Window missing")
+    return item
+
+
+@private.patch("/maintenance/{ident}", response_model=WindowOut)
+def edit_window(ident: int, patch: Change, db: Session = Depends(get_db)):
+    item = get_window(db, ident)
+    for k, v in patch.model_dump(exclude_none=True).items():
+        setattr(item, k, v)
+    validate_window(WindowOut.model_validate(item))
+    db.commit()
+    invalidate()
+    return item
+
+
+@private.delete("/maintenance/{ident}", status_code=204)
+def cancel(ident: int, db: Session = Depends(get_db)) -> Response:
+    db.delete(get_window(db, ident))
+    db.commit()
+    invalidate()
+    return Response(status_code=204)
+
+
+def report_data(db, days, public=False, detail=False):
+    current = service_rows(db, settings.public_ids if public else None)
+    totals = aggregate(db, days, [item["id"] for item in current])
     result = []
-    for row in overview(db):
+    for row in current:
         mid = row["id"]
         if public and mid not in settings.public_ids:
             continue
@@ -75,18 +141,26 @@ def report_data(db, days, public=False):
                 **data,
             )
         )
+        if detail:
+            result[-1].update(
+                check_kind=latest.check_kind if latest else None,
+                reason=latest.reason if latest else None,
+                status_code=latest.status_code if latest else None,
+            )
     return result
 
 
 Days = Literal["1", "7", "30", "90"]
 
 
-@private.get("/report")
+@private.get("/report", response_model=list[Report])
 def report(days: Days = "7", db: Session = Depends(get_db)):
     return report_data(db, int(days))
 
 
-@private.get("/report.csv")
+@private.get(
+    "/report.csv", response_class=Response, responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}}}
+)
 def export(days: Days = "7", db: Session = Depends(get_db)):
     output = io.StringIO()
     writer = csv.DictWriter(
@@ -102,32 +176,57 @@ def export(days: Days = "7", db: Session = Depends(get_db)):
     )
 
 
-@private.get("/events")
-def events(db: Session = Depends(get_db)):
-    return db.scalars(select(Event).order_by(Event.id.desc()).limit(200)).all()
+@private.get("/events", response_model=list[EventOut])
+def events(
+    db: Session = Depends(get_db),
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    return db.scalars(select(Event).order_by(Event.id.desc()).offset(offset).limit(limit)).all()
 
 
-@router.get("/public/status")
-def public(db: Session = Depends(get_db)):
+_cache: dict[tuple, tuple[float, PublicStatus]] = {}
+_guard = Lock()
+
+
+def invalidate():
+    with _guard:
+        _cache.clear()
+
+
+@router.get("/public/status", dependencies=[Depends(public_limit)])
+def public(db: Session = Depends(get_db)) -> PublicStatus:
     if not settings.public_ids:
         raise HTTPException(404, "Public status disabled")
-    return {
-        "brand": settings.brand,
-        "services": report_data(db, 30, True),
-        "events": db.scalars(
-            select(Event).where(Event.monitor_id.in_(settings.public_ids)).order_by(Event.id.desc()).limit(30)
-        ).all(),
-        "maintenance": db.scalars(
-            select(Maintenance).where(Maintenance.monitor_id.in_(settings.public_ids), Maintenance.end > time.time())
-        ).all(),
-    }
+    key = (settings.brand, tuple(settings.public_ids))
+    with _guard:
+        cached = _cache.get(key)
+        if cached and cached[0] > time.monotonic():
+            return cached[1]
+        snapshot = PublicStatus.model_validate(
+            {
+                "brand": settings.brand,
+                "services": report_data(db, 30, True),
+                "events": db.scalars(
+                    select(Event).where(Event.monitor_id.in_(settings.public_ids)).order_by(Event.id.desc()).limit(30)
+                ).all(),
+                "maintenance": db.scalars(
+                    select(Maintenance).where(
+                        Maintenance.monitor_id.in_(settings.public_ids), Maintenance.end > time.time()
+                    )
+                ).all(),
+            }
+        )
+        _cache.clear()
+        _cache[key] = (time.monotonic() + settings.public_cache_seconds, snapshot)
+        return snapshot
 
 
 class Question(BaseModel):
     question: str = Field(default="Summarize incidents and suggest troubleshooting steps", max_length=500)
 
 
-@private.post("/ai")
+@private.post("/ai", dependencies=[Depends(require_admin)], response_model=dict[str, str])
 def ask(payload: Question, db: Session = Depends(get_db)):
     if not settings.ai_url:
         raise HTTPException(503, "Optional assistant is disabled")
@@ -160,28 +259,15 @@ def ask(payload: Question, db: Session = Depends(get_db)):
     return {"answer": answer}
 
 
-@private.get("/dashboard")
+@private.get("/dashboard", response_model=Dashboard)
 def dashboard(days: Days = "7", db: Session = Depends(get_db)):
-    rows = report_data(db, int(days))
+    rows = report_data(db, int(days), detail=True)
+    charts = series(db, int(days))
     for row in rows:
-        row["series"] = list(
-            reversed(
-                [
-                    round(v, 2)
-                    for v in db.scalars(
-                        select(Metric.latency_ms)
-                        .where(
-                            Metric.monitor_id == row["id"], Metric.recorded_at >= utcnow() - timedelta(days=int(days))
-                        )
-                        .order_by(Metric.id.desc())
-                        .limit(60)
-                    )
-                ]
-            )
-        )
+        row["series"] = charts.get(row["id"], [])
     return {
         "brand": settings.brand,
         "services": rows,
-        "events": events(db),
+        "events": events(db, 200),
         "maintenance": db.scalars(select(Maintenance).where(Maintenance.end > time.time())).all(),
     }

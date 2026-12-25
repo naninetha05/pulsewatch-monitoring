@@ -1,100 +1,455 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PulseWatch | Service overview</title>
 <style>
-*{box-sizing:border-box}body{--bg:#f5f7fb;--card:white;--text:#14243b;--muted:#53647a;--line:#dce3ec;--green:#087961;--red:#bd3144;background:var(--bg);color:var(--text);font:15px/1.55 system-ui;margin:0}
-body.dark{--bg:#0d1522;--card:#162234;--text:#f1f5ff;--muted:#acbbcf;--line:#314059;--green:#60e4c4;--red:#ff8e9a;color-scheme:dark}
-main{max-width:1120px;margin:auto;padding:0 5% 8vh}
-header,form,.tools,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-header{justify-content:space-between;padding:24px 0;border-bottom:1px solid var(--line)}
-b{font-size:21px;letter-spacing:-.04em}b:before{content:"↯";background:#0b7969;color:white;padding:2px 9px;border-radius:10px;margin-right:9px}
-h1{font-size:clamp(30px,5vw,46px);letter-spacing:-.055em;margin:36px 0 8px}
-p,small,time{color:var(--muted)}a{color:var(--green)}h2{margin:32px 0 12px;font-size:20px}
-input,button,select{padding:10px 14px;background:var(--card);color:inherit;border-radius:8px;border:1px solid var(--line);font:inherit;max-width:100%}
-button,select{cursor:pointer}form button{background:#087865;color:white;font-weight:600}input{flex:1;min-width:120px}
-section{background:var(--card);border-radius:16px;border:1px solid var(--line);overflow:hidden}
-.row{padding:18px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
-.row:last-child{border:none}.row strong{flex:1;min-width:140px;overflow-wrap:anywhere}
-span{color:var(--muted);min-width:88px;font-weight:600}.Up{color:var(--green)}.Down{color:var(--red)}
-.Slow,.Stale,.Maintenance{color:#bd790a}
-small{min-width:116px;font-size:14px}svg{width:132px;height:42px;color:var(--green)}
-#note{font-weight:600}.tools{margin:16px 0}output{white-space:pre-wrap;display:block;margin-top:15px}
-[hidden],.public .private{display:none!important}
+* { box-sizing:border-box }
+body {
+  --bg:#f5f7fb; --card:white; --text:#14243b; --muted:#53647a;
+  --line:#dce3ec; --green:#087961; --red:#bd3144; --amber:#885500;
+  background:var(--bg); color:var(--text); font:15px/1.55 system-ui; margin:0;
+}
+body.dark {
+  --bg:#0d1522; --card:#162234; --text:#f1f5ff; --muted:#acbbcf;
+  --line:#314059; --green:#60e4c4; --red:#ff8e9a; --amber:#ffd38b; color-scheme:dark;
+}
+main { max-width:1120px; margin:auto; padding:0 5% 8vh }
+header, form, .tools, .row { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+header { justify-content:space-between; padding:24px 0; border-bottom:1px solid var(--line) }
+b { font-size:21px; letter-spacing:-.04em }
+b:before { content:"↯"; background:#0b7969; color:white; padding:2px 9px; border-radius:10px; margin-right:9px }
+h1 { font-size:clamp(30px,5vw,46px); letter-spacing:-.055em; margin:36px 0 8px }
+p, small, time, label { color:var(--muted) }
+a { color:var(--green) }
+h2 { margin:32px 0 12px; font-size:20px }
+input, button, select { padding:10px 14px; background:var(--card); color:var(--text);
+  border-radius:8px; border:1px solid var(--line); font:inherit; max-width:100% }
+button, select, summary { cursor:pointer }
+form button { background:#087865; color:white; font-weight:600 }
+input { flex:1; min-width:120px }
+label { display:grid; gap:4px; flex:1 1 160px; min-width:0 }
+details { margin:20px 0 }
+summary { font-weight:650; color:var(--green); margin-bottom:12px }
+section { background:var(--card); border-radius:16px; border:1px solid var(--line); overflow:hidden }
+.row { padding:18px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums }
+.row:last-child { border:0 }
+.row strong { flex:1; min-width:140px }
+.row > div, .row strong, #brand, output { overflow-wrap:anywhere }
+.row > div { flex:1 1 200px }
+span { color:var(--muted); min-width:88px; font-weight:600 }
+.Up { color:var(--green) }
+.Down, #error { color:var(--red) }
+.Warning, .Slow, .Stale, .Maintenance { color:var(--amber) }
+small { min-width:112px; font-size:14px }
+time { font-size:13px; font-weight:400 }
+svg { width:132px; height:42px; color:var(--green) }
+#note { font-weight:600 }
+#error:empty, #note:empty { display:none }
+.srOnly { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+.tools { margin:16px 0 }
+output { white-space:pre-wrap; display:block; margin-top:15px }
+:focus-visible { outline:3px solid var(--green); outline-offset:2px }
+.row:focus-visible { outline-offset:-4px }
+[hidden] { display:none!important }
 </style>
+</head>
+<body>
 <main>
-<header><b id="brand">PulseWatch</b><div class="tools"><a class="private" href="/docs">API docs</a><button id="theme">Switch theme</button></div></header>
-<h1>Service overview</h1>
-<form id="login" class="private"><input id="key" type="password" required autocomplete="off" aria-label="API key" placeholder="API key"><input id="otp" autocomplete="one-time-code" placeholder="OTP if enabled" aria-label="One-time code"><button>Refresh</button><button type="button" id="logout">Lock</button></form>
-<details class="private" style="margin-top:18px"><summary style="cursor:pointer">Add monitor</summary>
-<form id="create"><input required id="name" placeholder="Service name" aria-label="Service name" maxlength="120"><input required type="url" id="url" placeholder="https://example.org/health" aria-label="Monitor URL"><input id="interval" required type="number" min="10" max="3600" value="60" aria-label="Interval in seconds"><button>Create</button></form>
-<p>Intervals are in seconds. A worker must approve the URL before checks start.</p></details>
-<div class="tools private"><select id="days" aria-label="Report period"><option value="1">24 hours</option><option selected value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select><button id="csv">Download CSV</button></div>
-<p role="status" id="note">Enter your API key to start.</p>
-<section id="list"></section>
-<p id="legend">Uptime is the share of successful samples. Charts show the last 60 readings in the selected period. Hover or focus for details.</p>
-<h2>Incident timeline</h2><section id="history"></section>
-<h2>Maintenance</h2><section id="windows"></section>
-<div class="private"><h2>Reliability assistant</h2><form id="ask"><input id="question" placeholder="Summarize this week's incidents" aria-label="Question"><button>Ask</button></form><output id="answer"></output></div>
+  <header>
+    <b id="brand">PulseWatch</b>
+    <div class="tools">
+      <a id="docs" href="/docs">API docs</a>
+      <button id="theme">Switch theme</button>
+    </div>
+  </header>
+  <h1>Service overview</h1>
+  <form id="login">
+    <input id="key" type="password" required autocomplete="off" aria-label="API key" placeholder="API key">
+    <input id="otp" autocomplete="one-time-code" inputmode="numeric" aria-label="One-time code" placeholder="OTP if enabled">
+    <button>Sign in</button>
+  </form>
+  <div id="toolbar" class="tools" hidden>
+    <select id="days" aria-label="Report period">
+      <option value="1">24 hours</option><option selected value="7">7 days</option>
+      <option value="30">30 days</option><option value="90">90 days</option>
+    </select>
+    <button id="refresh">Refresh</button>
+    <button id="csv">Download CSV</button>
+    <button id="logout">Lock</button>
+    <small id="expiry"></small>
+  </div>
+  <p role="alert" id="error"></p>
+  <p id="note" role="status">Enter your API key to start.</p>
+  <div class="srOnly" id="changes" role="status"></div>
+  <div id="content" hidden>
+    <time id="updated"></time>
+    <details id="addPanel" hidden>
+      <summary>Add monitor</summary>
+      <form id="create">
+        <label>Service name<input required id="name" maxlength="120"></label>
+        <label>Monitor URL<input required type="url" id="url" placeholder="https://example.org/health"></label>
+        <label>Interval in seconds<input id="interval" required type="number" min="10" max="3600" value="60"></label>
+        <button>Create</button>
+      </form>
+      <p>A worker must approve the URL before scheduled checks start.</p>
+    </details>
+    <section id="list" aria-label="Monitors"></section>
+    <p id="legend">Uptime measures the share of successful samples. Charts show up to 60 readings for the selected period.</p>
+    <h2>Incident timeline</h2>
+    <section id="history" aria-label="Incident timeline"></section>
+    <h2>Maintenance</h2>
+    <details id="planPanel" hidden>
+      <summary id="planLabel">Schedule maintenance</summary>
+      <form id="plan">
+        <label>Service<select id="monitor" required></select></label>
+        <label>Local start<input id="start" type="datetime-local" required></label>
+        <label>Local end<input id="end" type="datetime-local" required></label>
+        <label>Public note<input id="noteText" maxlength="200" required></label>
+        <button>Save</button>
+        <button type="reset">Discard</button>
+      </form>
+      <p>During maintenance, scheduled probes and incident transitions pause. Notes for public monitors are visible to visitors.</p>
+    </details>
+    <p role="status" id="windowResult"></p>
+    <section id="windows" aria-label="Active and upcoming maintenance"></section>
+    <div id="assistant" hidden>
+      <h2>Reliability assistant</h2>
+      <p>If configured, your question and monitoring context go to the administrator’s chosen AI service.</p>
+      <form id="ask">
+        <input id="question" placeholder="Summarize this week's incidents" aria-label="Question" maxlength="500">
+        <button>Ask</button>
+      </form>
+      <output id="answer"></output>
+    </div>
+  </div>
 </main>
 <script>
-const $=id=>document.getElementById(id),pub=location.pathname==="/status";
-document.body.classList.toggle("public",pub);
-document.body.classList.toggle("dark",localStorage.theme==="dark");
-$("theme").onclick=()=>localStorage.theme=document.body.classList.toggle("dark")?"dark":"light";
-function add(parent,tag,text){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
-function clear(){for(const id of ["list","history","windows","answer"])$(id).replaceChildren()}
-function render(data){
- clear();const names=new Map(),rows=data.services;
- $("brand").textContent=data.brand;
- $("note").textContent=rows.length?rows.length+" services · "+rows.filter(x=>x.state==="Down").length+" down · "+rows.filter(x=>x.state==="Stale").length+" stale · "+new Date().toLocaleTimeString():"No monitors configured";
- for(const s of rows){
- names.set(s.id,s.name);
- const row=add($("list"),"div","");row.className="row";
- const label=add(row,"strong",s.name);
- if(s.last_report){add(label,"br","");add(label,"time",s.last_report.slice(0,19).replace("T"," ")+" UTC").style.font="12px system-ui"}add(row,"span","● "+s.state).className=s.state;
- add(row,"small",s.uptime===null?"No samples":s.uptime+"% uptime");
- add(row,"small",s.latency===null?"—":s.latency+" ms avg");
- const series=s.series||[];
- if(series.length){
- const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
- svg.setAttribute("viewBox","0 0 132 42");
- const line=document.createElementNS(svg.namespaceURI,"polyline");
- const peak=Math.max(1,...series);
- line.setAttribute("points",series.map((v,i)=>[2+i*128/Math.max(1,series.length-1),39-35*v/peak].join(",")).join(" "));
- line.setAttribute("fill","none");line.setAttribute("stroke","currentColor");line.setAttribute("stroke-width","2");svg.append(line);row.append(svg);
- }
- row.tabIndex=0;row.title=s.samples+" samples · Last readings (ms): "+series.join(", ");
- if(s.anomaly)add(row,"strong","Latency spike");
- }
- for(const e of data.events)add($("history"),"div",(names.get(e.monitor_id)||"Monitor")+" · "+e.severity+" "+e.kind+" · "+e.created_at.slice(0,19).replace("T"," ")+" UTC").className="row";
- for(const m of data.maintenance)add($("windows"),"div",names.get(m.monitor_id)+" · "+m.note+" · "+new Date(m.start*1000).toLocaleString()+" – "+new Date(m.end*1000).toLocaleString()).className="row";
- for(const id of ["history","windows"])if(!$(id).childElementCount)add($(id),"div","No entries").className="row";
-}
-let version=0,active=false;
-async function request(path,options={}){
- const headers=pub?{}:{"X-API-Key":$("key").value,"X-OTP":$("otp").value,"Content-Type":"application/json"};
- const response=await fetch(path,{...options,headers,cache:"no-store"});
- if(!response.ok)throw Error((await response.json()).detail||"Service unavailable");
- return response;
-}
-async function refresh(){
- const n=++version;
- try{const data=await (await request(pub?"/public/status":"/api/v1/dashboard?days="+$("days").value)).json();if(n===version)render(data)}
- catch(e){if(n===version){clear();$("note").textContent=e.message}}
-}
-$("create").onsubmit=async e=>{
- e.preventDefault();
- try{
- await request("/api/v1/monitors",{method:"POST",body:JSON.stringify({name:$("name").value,target_url:$("url").value,interval_seconds:Number($("interval").value)})});
- $("create").reset();
- if(!$("otp").value)refresh();else $("note").textContent="Monitor created. Refresh with the next code."
- }catch(err){$("note").textContent=err.message}
+"use strict";
+const $ = id => document.getElementById(id);
+const pub = location.pathname === "/status";
+let credentials = null;
+let canEdit = false;
+let editing = null;
+let generation = 0;
+let refreshId = 0;
+let expiryTimer;
+let choices = "";
+let previousStates = new Map();
+
+$("docs").hidden = $("login").hidden = pub;
+document.body.classList.toggle("dark", localStorage.theme === "dark");
+$("theme").onclick = () => {
+  localStorage.theme = document.body.classList.toggle("dark") ? "dark" : "light";
 };
-$("login").onsubmit=e=>{e.preventDefault();active=true;refresh()};
-$("logout").onclick=()=>{version++;active=false;clear();$("login").reset();$("create").reset();$("ask").reset();$("note").textContent="Locked"};
-$("days").onchange=refresh;
-$("csv").onclick=async()=>{try{const a=document.createElement("a");a.href=URL.createObjectURL(await(await request("/api/v1/report.csv?days="+$("days").value)).blob());a.download="pulsewatch.csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}catch(e){$("note").textContent=e.message}};
-$("ask").onsubmit=async e=>{e.preventDefault();const n=version;try{const result=await(await request("/api/v1/ai",{method:"POST",body:JSON.stringify($("question").value?{question:$("question").value}:{})})).json();if(n===version)$("answer").textContent=result.answer}catch(err){$("answer").textContent=err.message}};
-if(pub){$("legend").textContent="Last 30 days · Uptime by reported sample";refresh()}
-setInterval(()=>{if(pub||(active&&$("key").value&&!$("otp").value))refresh()},15000);
-</script></html>
+
+function add(parent, tag, text) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  parent.append(element);
+  return element;
+}
+
+function announce(id, message) {
+  if ($(id).textContent !== message) $(id).textContent = message;
+}
+
+function timeUTC(value) {
+  // SQLite sends naive UTC, whereas PostgreSQL may send an offset.
+  const instant = new Date(/[+-]\d\d:?\d\d$|Z$/i.test(value) ? value : value+"Z");
+  return instant.toISOString().slice(0,19).replace("T"," ")+" UTC";
+}
+
+function localInput(epoch) {
+  const d = new Date(epoch * 1000);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0,16);
+}
+
+function renderService(service) {
+  const row = add($("list"), "div", "");
+  row.className = "row";
+  row.tabIndex = 0;
+  row.dataset.monitor = service.id;
+  const label = add(row, "div", "");
+  add(label, "strong", service.name);
+  if (service.last_report) {
+    add(label, "br", "");
+    add(label, "time", timeUTC(service.last_report));
+  }
+  if (service.check_kind) {
+    const kind = service.check_kind.toUpperCase();
+    const status = kind === "HTTP" && service.status_code ? " "+service.status_code : "";
+    add(label, "br", "");
+    add(label, "small", [kind+status,service.reason].filter(Boolean).join(" · "));
+  }
+  add(row, "span", "● "+service.state).className = service.state;
+  add(row, "small", service.uptime == null ? "No samples" : service.uptime+"% uptime");
+  add(row, "small", service.latency == null ? "—" : service.latency+" ms avg");
+  const series = service.series || [];
+  if (series.length) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 132 42");
+    svg.setAttribute("role", "img");
+    const peak = Math.max(1,...series);
+    const points = series.map((v,i) => [2+i*128/Math.max(1,series.length-1),39-35*v/peak].join(","));
+    const line = document.createElementNS(ns, "polyline");
+    line.setAttribute("points", points.length === 1 ? points[0]+" "+points[0] : points.join(" "));
+    line.setAttribute("fill", "none");
+    line.setAttribute("stroke", "currentColor");
+    line.setAttribute("stroke-linecap", "round");
+    line.setAttribute("stroke-width", "2");
+    svg.append(line);
+    row.append(svg);
+    row.title = service.samples+" samples · Latest readings (ms) "+series.join(", ");
+    svg.setAttribute("aria-label", row.title);
+  }
+  if (service.anomaly) add(row,"strong","Latency spike");
+}
+
+function startEditing(window) {
+  editing = window.id;
+  $("planLabel").textContent = "Edit maintenance";
+  $("monitor").value = window.monitor_id;
+  $("monitor").disabled = true;
+  $("start").value = localInput(window.start);
+  $("end").value = localInput(window.end);
+  $("noteText").value = window.note;
+  $("planPanel").open = true;
+  $("end").focus();
+}
+
+$("plan").onreset = () => {
+  editing = null;
+  $("monitor").disabled = false;
+  $("planLabel").textContent = "Schedule maintenance";
+  $("planPanel").open = false;
+};
+
+function renderWindow(window, name) {
+  const row = add($("windows"),"div","");
+  row.className = "row";
+  const info = add(row,"div","");
+  add(info, "strong", name+" · "+window.note);
+  add(info, "br", "");
+  const local = seconds => new Date(seconds*1000).toLocaleString();
+  add(info, "time", local(window.start)+" – "+local(window.end));
+  if (!canEdit) return;
+  const edit = add(row,"button","Edit");
+  edit.dataset.action = "edit-"+window.id;
+  edit.onclick = () => startEditing(window);
+  const active = window.start <= Date.now()/1000;
+  const cancel = add(row,"button",active ? "End now" : "Cancel window");
+  cancel.dataset.action = "cancel-"+window.id;
+  cancel.onclick = async () => {
+    if (!confirm("Remove this maintenance window for "+name+"?")) return;
+    const current = generation;
+    try {
+      await request("/api/v1/maintenance/"+window.id, {method:"DELETE"});
+      if (current !== generation) return;
+      if (editing === window.id) $("plan").reset();
+      announce("windowResult", "Maintenance window removed.");
+      await refresh();
+    } catch (error) {
+      if (current === generation) announce("windowResult", error.message);
+    }
+  };
+}
+
+function render(data) {
+  const rows = data.services;
+  const names = new Map(rows.map(s => [s.id,s.name]));
+  const changed = rows.filter(s => previousStates.has(s.id) && previousStates.get(s.id)!==s.state);
+  announce("changes",changed.map(s => s.name+" "+s.state).join(", "));
+  previousStates = new Map(rows.map(s => [s.id,s.state]));
+  const summary = rows.length+" services · "+rows.filter(s=>s.state==="Down").length+" down · "+
+                  rows.filter(s=>s.state==="Stale").length+" stale · "+
+                  rows.filter(s=>["Slow","Warning"].includes(s.state)).length+" warnings";
+  announce("note",rows.length ? summary : "No monitors configured");
+  $("updated").textContent = "Updated "+new Date().toLocaleTimeString();
+  $("brand").textContent = data.brand;
+  const focus = document.activeElement.dataset;
+  for (const id of ["list","history","windows"]) $(id).replaceChildren();
+  rows.forEach(renderService);
+  if (canEdit && choices !== JSON.stringify([...names])) {
+    const previous = $("monitor").value;
+    $("monitor").replaceChildren();
+    for (const [id,name] of names) add($("monitor"),"option",name+" (#"+id+")").value = id;
+    if (names.has(Number(previous))) $("monitor").value = previous;
+    choices = JSON.stringify([...names]);
+  }
+  $("planPanel").hidden = !canEdit || !rows.length;
+  for (const event of data.events) {
+    const name = names.get(event.monitor_id) || "Monitor";
+    add($("history"),"div",name+" · "+event.severity+" "+event.kind+" · "+timeUTC(event.created_at)).className = "row";
+  }
+  for (const window of data.maintenance) renderWindow(window,names.get(window.monitor_id) || "Monitor");
+  for (const id of ["history","windows"]) {
+    if (!$(id).childElementCount) add($(id),"div","No entries").className = "row";
+  }
+  $("content").hidden = false;
+  if (focus.monitor) document.querySelector('[data-monitor="'+focus.monitor+'"]')?.focus({preventScroll:true});
+  if (focus.action) document.querySelector('[data-action="'+focus.action+'"]')?.focus({preventScroll:true});
+}
+
+function lock(message) {
+  clearTimeout(expiryTimer);
+  credentials = null;
+  generation++;
+  canEdit = false;
+  choices = "";
+  previousStates.clear();
+  for (const id of ["list","history","windows","answer","expiry","monitor","updated","windowResult","error","changes"]) {
+    $(id).replaceChildren();
+  }
+  for (const id of ["login","create","ask","plan"]) $(id).reset();
+  $("brand").textContent = "PulseWatch";
+  $("content").hidden = $("toolbar").hidden = true;
+  $("login").hidden = false;
+  $("key").focus();
+  announce("note", message);
+}
+
+async function request(path, options={}) {
+  const auth = credentials;
+  const response = await fetch(path, {cache:"no-store",...options,
+    headers:{"Content-Type":"application/json",...auth,...options.headers}});
+  if (!response.ok) {
+    const detail = (await response.json().catch(()=>({}))).detail;
+    const message = Array.isArray(detail) ? detail.map(item=>item.msg).join(". ") : detail;
+    if (response.status===401 && auth && credentials===auth) lock("Session ended. Sign in again.");
+    throw Error(message || "Service unavailable");
+  }
+  return response;
+}
+
+async function refresh() {
+  if (!pub && !credentials) return;
+  const current = generation;
+  const id = ++refreshId;
+  const path = pub ? "/public/status" : "/api/v1/dashboard?days="+$("days").value;
+  try {
+    const data = await (await request(path)).json();
+    if (id !== refreshId || current !== generation) return;
+    render(data);
+    announce("error","");
+  } catch (error) {
+    if (id !== refreshId || current !== generation) return;
+    $("content").hidden = true;
+    announce("note","");
+    announce("error",error.message);
+  }
+}
+
+$("login").onsubmit = async event => {
+  event.preventDefault();
+  const current = ++generation;
+  const key = $("key").value;
+  const button = event.submitter;
+  if (button) button.disabled = true;
+  try {
+    const response = await request("/api/v1/session", {
+      method:"POST", headers:{"X-API-Key":key,"X-OTP":$("otp").value}
+    });
+    const token = await response.json();
+    if (current !== generation) return;
+    credentials = token.access_token ? {Authorization:"Bearer "+token.access_token} : {"X-API-Key":key};
+    canEdit = token.role !== "viewer";
+    $("addPanel").hidden = !canEdit;
+    $("assistant").hidden = token.role !== "admin";
+    $("login").hidden = true;
+    $("login").reset();
+    $("toolbar").hidden = false;
+    if (token.expires_at) {
+      $("expiry").textContent = "Session ends "+new Date(token.expires_at*1000).toLocaleTimeString();
+      expiryTimer = setTimeout(()=>lock("Session ended. Sign in again."),token.expires_at*1000-Date.now());
+    }
+    await refresh();
+  } catch (error) {
+    if (current === generation) announce("error",error.message);
+  } finally {
+    if (button) button.disabled = false;
+  }
+};
+
+$("logout").onclick = async () => {
+  const revoke = credentials?.Authorization ? request("/api/v1/session",{method:"DELETE"}) : null;
+  lock("Locked");
+  const current = generation;
+  if (revoke) {
+    try { await revoke; }
+    catch {
+      if (current === generation) announce("error","Locked locally. Server sign-out could not be confirmed.");
+    }
+  }
+};
+
+$("create").onsubmit = async event => {
+  event.preventDefault();
+  const current = generation;
+  try {
+    await request("/api/v1/monitors", {method:"POST",body:JSON.stringify({
+      name:$("name").value, target_url:$("url").value, interval_seconds:Number($("interval").value)
+    })});
+    if (current !== generation) return;
+    $("create").reset();
+    await refresh();
+  } catch (error) {
+    if (current === generation) announce("error",error.message);
+  }
+};
+
+$("plan").onsubmit = async event => {
+  event.preventDefault();
+  const current = generation;
+  const path = editing ? "/api/v1/maintenance/"+editing : "/api/v1/monitors/"+$("monitor").value+"/maintenance";
+  try {
+    await request(path, {method:editing?"PATCH":"POST",body:JSON.stringify({
+      start:new Date($("start").value).getTime()/1000, end:new Date($("end").value).getTime()/1000,
+      note:$("noteText").value
+    })});
+    if (current !== generation) return;
+    $("plan").reset();
+    announce("windowResult","Maintenance window saved.");
+    await refresh();
+  } catch (error) {
+    if (current === generation) announce("windowResult",error.message);
+  }
+};
+
+$("refresh").onclick = $("days").onchange = refresh;
+$("csv").onclick = async () => {
+  const current = generation;
+  try {
+    const blob = await (await request("/api/v1/report.csv?days="+$("days").value)).blob();
+    if (current !== generation) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "pulsewatch.csv";
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  } catch (error) {
+    if (current === generation) announce("error",error.message);
+  }
+};
+$("ask").onsubmit = async event => {
+  event.preventDefault();
+  const current = generation;
+  try {
+    const question = $("question").value;
+    const result = await (await request("/api/v1/ai",{method:"POST",body:JSON.stringify(question?{question}:{})})).json();
+    if (current === generation) $("answer").textContent = result.answer;
+  } catch (error) {
+    if (current === generation) $("answer").textContent = error.message;
+  }
+};
+if (pub) {
+  $("legend").textContent = "Last 30 days · Uptime by reported sample";
+  announce("note","Loading public status…");
+  refresh();
+}
+setInterval(refresh,15000);
+</script>
+</body>
+</html>

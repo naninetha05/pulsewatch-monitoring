@@ -1,5 +1,10 @@
-image: ghcr.io/naninetha05/pulsewatch-monitoring:v2.0.0
+image: pulsewatch:review
 secret: pulsewatch
 replicas: 1
 approved: []
 
+
+policySecret: ""
+resources:
+  requests: {cpu: 50m, memory: 128Mi}
+  limits: {cpu: 1000m, memory: 512Mi}

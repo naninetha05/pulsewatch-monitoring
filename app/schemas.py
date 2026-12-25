@@ -1,7 +1,14 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl
+
+
+def as_utc(date: datetime) -> datetime:
+    return date.astimezone(timezone.utc) if date.tzinfo else date.replace(tzinfo=timezone.utc)
+
+
+Timestamp = Annotated[datetime, AfterValidator(as_utc)]
 
 
 class MonitorCreate(BaseModel):
@@ -24,22 +31,27 @@ class MonitorOut(BaseModel):
     target_url: str
     interval_seconds: int
     enabled: bool
-    created_at: datetime
+    created_at: Timestamp
 
 
 class MetricIn(BaseModel):
-    latency_ms: float = Field(ge=0)
+    latency_ms: float = Field(ge=0, le=600000, allow_inf_nan=False)
+    check_kind: str = Field(default="http", max_length=32)
+    outcome: Literal["up", "down", "warning", "unknown"] = "unknown"
+    reason: str = Field(default="", max_length=360)
+    attempts: int = Field(default=1, ge=1, le=100)
+    total_ms: float | None = Field(default=None, ge=0, le=3600000, allow_inf_nan=False)
     status_code: Literal[0] | Annotated[int, Field(ge=100, le=599)]
 
 
-class MetricOut(BaseModel):
+class MetricOut(MetricIn):
     model_config = ConfigDict(from_attributes=True)
     id: int
     monitor_id: int
     latency_ms: float
     status_code: int
     up: bool
-    recorded_at: datetime
+    recorded_at: Timestamp
 
 
 class AlertOut(BaseModel):
@@ -49,4 +61,20 @@ class AlertOut(BaseModel):
     severity: str
     message: str
     resolved: bool
-    created_at: datetime
+    created_at: Timestamp
+
+
+class Service(BaseModel):
+    id: int
+    name: str
+    state: str
+    latest: MetricOut | None
+
+
+class EventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    monitor_id: int
+    kind: str
+    severity: str
+    created_at: Timestamp

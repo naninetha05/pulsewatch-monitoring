@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # No checkout or execution of pull request code in this privileged job.
-      - uses: actions/github-script@v8
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
           script: |
             const item = context.payload.issue || context.payload.pull_request
@@ -35,4 +35,3 @@ jobs:
               ? 'Thanks for contributing to PulseWatch! Please describe how you verified the change and link any related issue. The [contributor guide]('+guide+') lists the local checks.'
               : 'Thanks for opening an issue! If you are reporting a bug, please include the version, deployment method and steps to reproduce it. Keep private URLs, keys and logs with sensitive data out of public comments.'
             await github.rest.issues.createComment({...args,body:marker+'\n'+note})
-

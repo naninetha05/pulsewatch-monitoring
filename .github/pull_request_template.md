@@ -1,6 +1,6 @@
-## Linear issue
+## Related issue
 
-SHI-
+Link a GitHub issue if applicable.
 
 ## Changes
 

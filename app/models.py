@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -12,6 +12,7 @@ def utcnow() -> datetime:
 
 class Monitor(Base):
     __tablename__ = "monitors"
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(120), unique=True, index=True)
@@ -26,6 +27,15 @@ class Monitor(Base):
 
 class Metric(Base):
     __tablename__ = "metrics"
+    __table_args__ = (
+        CheckConstraint("latency_ms >= 0 AND latency_ms <= 600000", name="ck_metric_latency"),
+        Index("ix_metric_monitor_time", "monitor_id", "recorded_at", "id"),
+    )
+    check_kind: Mapped[str] = mapped_column(default="http", server_default="http")
+    outcome: Mapped[str] = mapped_column(default="unknown", server_default="unknown")
+    reason: Mapped[str] = mapped_column(default="", server_default="")
+    attempts: Mapped[int] = mapped_column(default=1, server_default="1")
+    total_ms: Mapped[float | None]
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     monitor_id: Mapped[int] = mapped_column(ForeignKey("monitors.id", ondelete="CASCADE"), index=True)
@@ -52,6 +62,7 @@ class Alert(Base):
 
 class Account(Base):
     __tablename__ = "accounts"
+    expires_at: Mapped[float | None]
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(unique=True)
     role: Mapped[str]
@@ -86,6 +97,14 @@ class Event(Base):
 
 class Delivery(Base):
     __tablename__ = "deliveries"
+    kind: Mapped[str] = mapped_column(default="", server_default="")
+    severity: Mapped[str] = mapped_column(default="", server_default="")
+    incident_id: Mapped[int | None]
+    last_error: Mapped[str] = mapped_column(default="", server_default="")
+    sent_at: Mapped[float | None]
+    finished: Mapped[bool] = mapped_column(default=False, server_default="0")
+    opened_at: Mapped[float | None]
+    failed: Mapped[bool] = mapped_column(default=False, server_default="0")
     id: Mapped[int] = mapped_column(primary_key=True)
     monitor_id: Mapped[int]
     channel: Mapped[int]
@@ -96,6 +115,7 @@ class Delivery(Base):
 
 class Channel(Base):
     __tablename__ = "channels"
+    key: Mapped[str | None]
     id: Mapped[int] = mapped_column(primary_key=True)
     encrypted: Mapped[str]
 
@@ -107,3 +127,37 @@ class Maintenance(Base):
     start: Mapped[float]
     end: Mapped[float]
     note: Mapped[str]
+
+
+class LoginSession(Base):
+    __tablename__ = "login_sessions"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[float]
+
+
+class WorkerState(Base):
+    __tablename__ = "worker_states"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    last_seen: Mapped[float]
+    version: Mapped[str]
+    delivery_failures: Mapped[int] = mapped_column(default=0, server_default="0")
+
+
+class Hourly(Base):
+    __tablename__ = "metric_hours"
+    monitor_id: Mapped[int] = mapped_column(ForeignKey("monitors.id", ondelete="CASCADE"), primary_key=True)
+    hour: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    samples: Mapped[int]
+    successful: Mapped[int]
+    latency_sum: Mapped[float]
+
+
+class QuarantinedMetric(Base):
+    __tablename__ = "quarantined_metrics"
+    original_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    monitor_id: Mapped[int]
+    latency_text: Mapped[str]
+    status_code: Mapped[int]
+    up: Mapped[bool]
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -1,0 +1,165 @@
+"""Shared ingestion path for scheduled and external samples."""
+
+import time
+from datetime import timedelta, timezone
+
+from sqlalchemy import delete, select, true, update
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database import SessionLocal
+from app.models import Alert, Audit, Delivery, Hourly, LoginSession, Maintenance, Metric, Monitor, utcnow
+from app.notify import transition
+
+
+def severity(row: Metric) -> str | None:
+    if not row.up:
+        return "critical"
+    if row.outcome == "warning" or row.latency_ms > settings.alert_latency_ms:
+        return "warning"
+    return None
+
+
+def change(db: Session, monitor: Monitor, level: str | None, reason: str):
+    active = list(db.scalars(select(Alert).filter_by(monitor_id=monitor.id, resolved=False).order_by(Alert.id)))
+    message = f"{monitor.name} {level or 'recovered'}: {reason}"[:500]
+    found = False
+    for alert in active:
+        if not found and level == alert.severity:
+            alert.message = message
+            found = True
+        else:
+            alert.resolved = True
+            transition(db, monitor, "closed", alert.severity, incident_id=alert.id, reason=reason)
+    if level and not found:
+        alert = Alert(monitor_id=monitor.id, severity=level, message=message)
+        db.add(alert)
+        db.flush()
+        transition(db, monitor, "opened", level, incident_id=alert.id, reason=reason)
+
+
+def rollup(db: Session, m: Metric):
+    hour = (m.recorded_at.astimezone(timezone.utc) if m.recorded_at.tzinfo else m.recorded_at).replace(
+        minute=0, second=0, microsecond=0
+    )
+    bucket = db.get(Hourly, (m.monitor_id, hour))
+    if bucket is None:
+        bucket = Hourly(monitor_id=m.monitor_id, hour=hour, samples=0, successful=0, latency_sum=0)
+        db.add(bucket)
+    bucket.samples += 1
+    bucket.successful += int(m.up)
+    bucket.latency_sum += m.latency_ms
+
+
+def record(db: Session, monitor: Monitor, metric: Metric) -> Metric:
+    # Lock the monitor before evaluating a streak or updating a shared rollup.
+    db.execute(update(Monitor).where(Monitor.id == monitor.id).values(enabled=Monitor.enabled))
+    db.refresh(monitor)
+    db.add(metric)
+    db.flush()
+    rollup(db, metric)
+    now = time.time()
+    if monitor.enabled and not db.scalar(
+        select(Maintenance.id).where(
+            Maintenance.monitor_id == monitor.id, Maintenance.start <= now, Maintenance.end > now
+        )
+    ):
+        evaluate(db, monitor, metric)
+    db.commit()
+    return metric
+
+
+def evaluate(db: Session, monitor: Monitor, metric: Metric):
+    size = max(
+        settings.confirmations,
+        settings.recovery_confirmations,
+        settings.failure_window if settings.failure_threshold else 0,
+    )
+    rows = [
+        metric,
+        *db.scalars(
+            select(Metric)
+            .where(Metric.monitor_id == monitor.id, Metric.id < metric.id)
+            .order_by(Metric.id.desc())
+            .limit(size - 1)
+        ),
+    ]
+    levels = [severity(row) for row in rows]
+    if levels[0] is None:
+        ok = settings.recovery_confirmations
+        if len(rows) >= ok and not any(levels[:ok]):
+            change(db, monitor, None, "healthy sample")
+        return
+    streak = settings.confirmations
+    consecutive = len(rows) >= streak and all(levels[:streak])
+    window = settings.failure_window
+    ratio = (
+        settings.failure_threshold
+        and len(rows) >= window
+        and sum(bool(x) for x in levels[:window]) >= settings.failure_threshold
+    )
+    if not consecutive and not ratio:
+        return
+    recent = levels[: streak if consecutive else window]
+    worst = "critical" if "critical" in recent else "warning"
+    cause = rows[recent.index(worst)]
+    reason = cause.reason or (
+        f"HTTP {cause.status_code}" if not cause.up else f"slow response {cause.latency_ms:.0f} ms"
+    )
+    if cause.up and cause.outcome != "warning":
+        reason = f"slow response {cause.latency_ms:.0f} ms"
+    elif not cause.status_code and not cause.reason:
+        reason = "connection failed"
+    change(db, monitor, worst, reason)
+
+
+def stale_ids(db: Session, target: int | None = None) -> list[int]:
+    last = (
+        select(Metric.recorded_at)
+        .where(Metric.monitor_id == Monitor.id)
+        .order_by(Metric.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    now = utcnow()
+    active = select(Maintenance.monitor_id).where(
+        Maintenance.start <= now.timestamp(), Maintenance.end > now.timestamp()
+    )
+    rows = db.execute(
+        select(Monitor.id, Monitor.interval_seconds, Monitor.created_at, last).where(
+            Monitor.enabled.is_(True), Monitor.id.not_in(active), Monitor.id == target if target is not None else true()
+        )
+    )
+    result = []
+    for mid, interval, created, recorded in rows:
+        stamp = recorded or created
+        if not stamp.tzinfo:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        if (now - stamp).total_seconds() >= 3 * interval:
+            result.append(mid)
+    return result
+
+
+def mark_stale():
+    with SessionLocal() as db:
+        for mid in stale_ids(db):
+            db.execute(update(Monitor).where(Monitor.id == mid).values(enabled=Monitor.enabled))
+            monitor = db.get(Monitor, mid)
+            if (
+                monitor
+                and monitor.enabled
+                and stale_ids(db, mid)
+                and not db.scalar(select(Alert.id).filter_by(monitor_id=mid, resolved=False))
+            ):
+                change(db, monitor, "warning", "no samples for three intervals")
+        db.commit()
+
+
+def prune_history(db: Session):
+    now = utcnow()
+    cutoff = now - timedelta(days=settings.retention_days)
+    db.execute(delete(Audit).where(Audit.created_at < now - timedelta(days=settings.audit_retention_days)))
+    db.execute(delete(Alert).where(Alert.resolved.is_(True), Alert.created_at < cutoff))
+    db.execute(delete(LoginSession).where(LoginSession.expires_at < now.timestamp()))
+    db.execute(delete(Delivery).where(Delivery.finished.is_(True), Delivery.due < cutoff.timestamp()))
+    db.execute(delete(Hourly).where(Hourly.hour < cutoff.replace(minute=0, second=0, microsecond=0)))
