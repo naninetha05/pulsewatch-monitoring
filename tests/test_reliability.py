@@ -223,3 +223,81 @@ def test_sample_correction(client, tmp_path):
     assert len(client.get(f"{MON}/{mid}/metrics").json()) == 1
     remove(mid, first, tmp_path / "last.json")
     assert client.get(API + "/report").json()[0]["samples"] == 0
+
+
+def test_alternating_ratio_default(client, monkeypatch):
+    monkeypatch.setattr(settings, "failure_threshold", 3)
+    mid = create(client)
+    for code in [503, 200] * 10:
+        post(client, mid, code)
+    assert active(client) == ["critical"]
+    post(client, mid, 200)
+    assert not active(client)
+    assert len(client.get(API + "/alerts").json()) == 1
+
+
+def test_wait_worker_and_admin_entrypoints(client, monkeypatch, tmp_path):
+    import runpy
+    import sys
+    from unittest.mock import Mock
+
+    import pytest
+
+    from app import database
+
+    mid = create(client)
+    ident = post(client, mid)["id"]
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "sample_admin",
+            "--monitor",
+            str(mid),
+            "--sample",
+            str(ident),
+            "--backup",
+            str(tmp_path / "archive.json"),
+            "--confirm",
+        ],
+    )
+    runpy.run_module("app.sample_admin", run_name="__main__")
+    assert (tmp_path / "archive.json").exists()
+    start = Mock()
+    monkeypatch.setattr(worker, "main", start)
+    monkeypatch.setattr(time, "sleep", Mock())
+    monkeypatch.setattr(database, "require_schema", Mock(side_effect=[RuntimeError(), None]))
+    runpy.run_module("app.wait_worker", run_name="__main__")
+    monkeypatch.setattr(database, "require_schema", Mock(side_effect=RuntimeError()))
+    with pytest.raises(SystemExit, match="Migration not ready"):
+        runpy.run_module("app.wait_worker", run_name="__main__")
+    start.assert_called_once()
+
+
+def test_online_backup(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    with (
+        closing(sqlite3.connect(tmp_path / "live.db")) as src,
+        closing(sqlite3.connect(tmp_path / "snapshot.db")) as dst,
+    ):
+        src.execute("PRAGMA journal_mode=WAL")
+        src.execute("PRAGMA wal_autocheckpoint=0")
+        src.execute("CREATE TABLE data(value INTEGER)")
+        src.execute("INSERT INTO data VALUES (42)")
+        src.commit()
+        src.backup(dst)
+        assert dst.execute("SELECT value FROM data").fetchone() == (42,)
+        assert dst.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+
+def test_client_reuse_and_cookie_isolation():
+    from app.http_pool import close_client, http_client
+
+    client = http_client()
+    client.cookies.set("secret", "value")
+    assert http_client() is client
+    assert not client.cookies
+    close_client()
+    assert client.is_closed

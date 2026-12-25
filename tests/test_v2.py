@@ -66,7 +66,7 @@ def test_delivery(client, encrypted, monkeypatch):
     assert not client.get(base + "/alerts").json()
     push(client, mid)
     post = Mock()
-    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr(httpx.Client, "post", post)
     notify.dispatch()
     assert "Opened" in post.call_args.kwargs["json"]["text"]
     with SessionLocal() as db:
@@ -91,7 +91,7 @@ def test_delivery(client, encrypted, monkeypatch):
 def test_transport(monkeypatch, kind):
     post = Mock()
     smtp = MagicMock()
-    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr(httpx.Client, "post", post)
     monkeypatch.setattr(notify.smtplib, "SMTP_SSL", smtp)
     notify.send(
         notify.Destination(kind=kind, url=url, username="u", sender="a@example.org", recipient="b@example.org"), "hello"
@@ -207,7 +207,7 @@ def test_escalation_and_suppression(client, encrypted, monkeypatch):
     mid = add(client)
     notify.configure(json.dumps([{"kind": "webhook", "url": url, "escalate_minutes": 5}]))
     post = Mock()
-    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr(httpx.Client, "post", post)
     push(client, mid)
     notify.dispatch()
     post.assert_not_called()

@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased · independent review pending
+## 2.1.0 · Unreleased, pending independent retest
+
+- Schedule failed checks at their configured interval and dispatch channels independently.
+- Restore recovery notices for legacy repeat channels and require two healthy results in ratio mode.
+- Reuse HTTP connections, prune failed deliveries and document WAL-safe backups.
+- Gate tag publication on tests. Live Helm installation, Render deployment and PostgreSQL performance benchmarking remain unverified.
 
 - Isolate probe failures, track worker health and record reasons and retry timing.
 - Count mixed unhealthy samples together. HTTP defaults to 2xx. Review existing policies.

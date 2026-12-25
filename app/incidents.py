@@ -91,7 +91,7 @@ def evaluate(db: Session, monitor: Monitor, metric: Metric):
     ]
     levels = [severity(row) for row in rows]
     if levels[0] is None:
-        ok = settings.recovery_confirmations
+        ok = max(settings.recovery_confirmations, 2 if settings.failure_threshold else 1)
         if len(rows) >= ok and not any(levels[:ok]):
             change(db, monitor, None, "healthy sample")
         return
@@ -165,5 +165,9 @@ def prune_history(db: Session, cutoff: datetime):
     db.execute(delete(Audit).where(Audit.created_at < now - timedelta(days=settings.audit_retention_days)))
     db.execute(delete(Alert).where(Alert.resolved.is_(True), Alert.created_at < cutoff))
     db.execute(delete(LoginSession).where(LoginSession.expires_at < now.timestamp()))
-    db.execute(delete(Delivery).where(Delivery.finished.is_(True), Delivery.due < cutoff.timestamp()))
+    db.execute(
+        delete(Delivery).where(
+            (Delivery.finished.is_(True) | Delivery.failed.is_(True)), Delivery.due < cutoff.timestamp()
+        )
+    )
     db.execute(delete(Hourly).where(Hourly.hour < cutoff))

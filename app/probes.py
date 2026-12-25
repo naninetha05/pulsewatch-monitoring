@@ -15,6 +15,7 @@ import dns.resolver
 import httpx
 from pydantic import BaseModel, Field, model_validator
 
+from app.http_pool import http_client
 from app.schemas import MetricIn
 
 
@@ -121,24 +122,28 @@ def _registry_url(host: str, timeout: float) -> str:
 
 
 def _http(url: str, policy: Policy) -> ProbeResult:
-    with httpx.Client(timeout=policy.timeout, follow_redirects=False, trust_env=False) as client:
-        with client.stream(
-            policy.method, url, headers={"Accept-Encoding": "identity", **policy.headers}, content=policy.body
-        ) as response:
-            status = response.status_code
-            if not 100 <= status <= 599:
-                return ProbeResult("down", f"Invalid HTTP status {status}")
-            if not policy.accepts(status):
-                return ProbeResult("down", f"Unexpected HTTP {status}", status)
-            if policy.keyword:
-                content = bytearray()
-                for chunk in response.iter_raw(chunk_size=8192):
-                    content.extend(chunk)
-                    if len(content) >= 1048576:
-                        break
-                if policy.keyword.encode() not in content:
-                    return ProbeResult("down", "Required keyword missing from response", status)
-            return ProbeResult("up", f"HTTP {status}", status)
+    client = http_client()
+    with client.stream(
+        policy.method,
+        url,
+        timeout=policy.timeout,
+        headers={"Accept-Encoding": "identity", **policy.headers},
+        content=policy.body,
+    ) as response:
+        status = response.status_code
+        if not 100 <= status <= 599:
+            return ProbeResult("down", f"Invalid HTTP status {status}")
+        if not policy.accepts(status):
+            return ProbeResult("down", f"Unexpected HTTP {status}", status)
+        if policy.keyword:
+            content = bytearray()
+            for chunk in response.iter_raw(chunk_size=8192):
+                content.extend(chunk)
+                if len(content) >= 1048576:
+                    break
+            if policy.keyword.encode() not in content:
+                return ProbeResult("down", "Required keyword missing from response", status)
+        return ProbeResult("up", f"HTTP {status}", status)
 
 
 def check(url: str, p: Policy) -> ProbeResult:
@@ -177,6 +182,8 @@ def check(url: str, p: Policy) -> ProbeResult:
 
 def run(url: str, p: Policy) -> MetricIn:
     """Return bounded metrics, preserving the distinction between attempt and total time."""
+    if p.kind == "http":
+        http_client()
     start = time.monotonic()
     for _attempt in range(1, p.retries + 2):
         before = time.monotonic()

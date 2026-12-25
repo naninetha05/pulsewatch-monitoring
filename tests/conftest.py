@@ -24,11 +24,12 @@ def client(monkeypatch):
     monkeypatch.setattr(settings, "api_key", "unit")
     Base.metadata.drop_all(bind=engine)
     monkeypatch.setattr(settings, "rate_limit", 10000)
-    Base.metadata.create_all(bind=engine)
+    from alembic import command
+    from alembic.config import Config
+
     with engine.begin() as conn:
-        conn.exec_driver_sql("CREATE TABLE IF NOT EXISTS alembic_version(version_num VARCHAR(32) PRIMARY KEY)")
-        conn.exec_driver_sql("DELETE FROM alembic_version")
-        conn.exec_driver_sql("INSERT INTO alembic_version VALUES ('reliability_03')")
+        conn.exec_driver_sql("DROP TABLE IF EXISTS alembic_version")
+    command.upgrade(Config("alembic.ini"), "head")
     with TestClient(app, headers={"X-API-Key": "unit"}) as c:
         yield c
     Base.metadata.drop_all(bind=engine)

@@ -1,4 +1,4 @@
-image: pulsewatch:review
+image: ghcr.io/naninetha05/pulsewatch-monitoring:v2.1.0
 secret: pulsewatch
 replicas: 1
 approved: []

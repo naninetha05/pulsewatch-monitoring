@@ -1,3 +1,7 @@
+from functools import lru_cache
+from pathlib import Path
+
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
@@ -21,12 +25,17 @@ class Base(DeclarativeBase):
     pass
 
 
+@lru_cache
+def schema_head():
+    return ScriptDirectory(str(Path(__file__).resolve().parent.parent / "migrations")).get_current_head()
+
+
 def require_schema():
     with engine.connect() as db:
         schema = inspect(db)
         if not schema.has_table("worker_states") or (
             not schema.has_table("alembic_version")
-            or db.scalar(text("SELECT version_num FROM alembic_version")) != "reliability_03"
+            or db.scalar(text("SELECT version_num FROM alembic_version")) != schema_head()
         ):
             raise RuntimeError(
                 "PulseWatch schema is missing or outdated. Run python -m alembic upgrade head before startup."

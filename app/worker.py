@@ -24,13 +24,13 @@ from app.config import settings
 from app.database import SessionLocal, engine, require_schema
 from app.incidents import mark_stale, prune_history
 from app.models import Event, Lease, Maintenance, Metric, Monitor, WorkerState, utcnow
-from app.notify import dispatch
+from app.notify import ChannelQueue, dispatch
 from app.probes import Policy, run
 from app.routers.monitors import ingest_metric
 from app.schemas import MetricIn
 
 log = logging.getLogger("pulsewatch.worker")
-VERSION = "2.0.0+audit"
+VERSION = "2.1.0"
 
 
 def approved_url(value: str) -> str:
@@ -89,13 +89,19 @@ def perform(m: Monitor, policy: Policy | None, stopping: threading.Event | None 
     token = claim(key, 120)
     if not token:
         return 0
-    completed = False
     try:
-        result = _perform_claimed(m, policy, key, token)
-        completed = True
-        return result
+        return _perform_claimed(m, policy, key, token)
+    except Exception:
+        # Preserve the original error and never shorten a replacement owner's lease.
+        with SessionLocal.begin() as db:
+            db.execute(
+                update(Lease)
+                .where(Lease.key == key, Lease.token == token)
+                .values(until=time.time() + m.interval_seconds)
+            )
+        raise
     finally:
-        if not completed or (stopping and stopping.is_set()):
+        if stopping and stopping.is_set():
             release(key, token)
 
 
@@ -222,7 +228,12 @@ def serve(policies: dict[str, Policy], approved: set[str], once: bool, stop: thr
     delivery: Future[int] | None = None
     next_stale = next_cleanup = 0.0
     failed = 0
-    with ThreadPoolExecutor(settings.concurrency) as pool, ThreadPoolExecutor(1) as sender:
+    with (
+        ThreadPoolExecutor(settings.concurrency) as pool,
+        ThreadPoolExecutor(8) as channels,
+        ThreadPoolExecutor(1) as sender,
+    ):
+        queue = ChannelQueue(channels)
         try:
             while not stop.is_set():
                 try:
@@ -245,7 +256,7 @@ def serve(policies: dict[str, Policy], approved: set[str], once: bool, stop: thr
                         heartbeat(worker_id, dispatch(stop.is_set))
                         return
                     if delivery is None:
-                        delivery = sender.submit(dispatch, stop.is_set)
+                        delivery = sender.submit(dispatch, stop.is_set, queue)
                     for ident, future in list(jobs.items()):
                         if future.done():
                             del jobs[ident]

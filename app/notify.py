@@ -7,6 +7,7 @@ import ssl
 import sys
 import time
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from typing import Literal, cast
@@ -15,17 +16,22 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import SessionLocal, get_db
+from app.http_pool import http_client
 from app.models import Alert, Channel, Delivery, Event, Monitor
 from app.security import cipher, require_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/admin", dependencies=[Depends(require_admin)])
+
+
+class ChannelError(ValueError):
+    """Operator-facing messages with no configuration values."""
 
 
 class Destination(BaseModel):
@@ -61,12 +67,12 @@ class Destination(BaseModel):
     def validate_route(self) -> None:
         if self.kind == "email":
             if not (self.host and self.sender and self.recipient):
-                raise ValueError("Missing email delivery settings")
+                raise ChannelError("Missing email delivery settings")
         elif self.kind == "telegram":
             if not (self.token and self.chat_id):
-                raise ValueError("Missing Telegram delivery settings")
+                raise ChannelError("Missing Telegram delivery settings")
         elif not self.url.startswith("https://") or not urlsplit(self.url).hostname:
-            raise ValueError("Use an HTTPS webhook")
+            raise ChannelError("Use an HTTPS webhook")
 
 
 class DeliveryStatus(BaseModel):
@@ -114,7 +120,7 @@ def configure(data: str) -> None:
     for dest in destinations:
         dest.validate_route()
     if len({d.identity() for d in destinations}) != len(destinations):
-        raise ValueError("Duplicate channel identity. Assign unique names.")
+        raise ChannelError("Duplicate channel identity. Assign unique names.")
     with SessionLocal() as db:
         existing = list(db.scalars(select(Channel).order_by(Channel.id).with_for_update()))
         routes = {row.id: decode(row) for row in existing}
@@ -140,7 +146,7 @@ def configure(data: str) -> None:
                 )
                 is not None
             ):
-                raise ValueError("Cannot remove a channel with pending deliveries")
+                raise ChannelError("Cannot remove a channel with pending deliveries")
             db.delete(row)
         db.commit()
 
@@ -164,6 +170,7 @@ def transition(
     alert = db.get(Alert, incident_id) if incident_id is not None else None
     started = alert.created_at if alert else None
     opened_at = started.replace(tzinfo=started.tzinfo or timezone.utc).timestamp() if started else now
+    legacy_reminders = set()
     suppressed = set()
     if kind == "closed":
         prior = db.scalars(
@@ -176,6 +183,8 @@ def transition(
             .with_for_update()
         )
         for pending in prior:
+            if pending.sent_at == 0 and pending.incident_id is None:
+                legacy_reminders.add(pending.channel)
             if pending.sent_at is None:
                 suppressed.add(pending.channel)
             if not pending.finished and not pending.failed:
@@ -183,6 +192,14 @@ def transition(
                 pending.due = now
                 pending.kind = "cancelled"
     for channel in db.scalars(select(Channel)):
+        if channel.id in legacy_reminders:
+            try:
+                legacy = decode(channel)
+            except Exception:
+                logger.warning("Cannot determine legacy routing for channel %d", channel.id)
+            else:
+                if legacy.escalate_minutes and not legacy.repeat_minutes:
+                    continue
         if channel.id in suppressed:
             continue
         db.add(
@@ -229,8 +246,8 @@ def send(d: Destination, text: str) -> None:
     if d.kind == "slack":
         payload = {"text": text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")}
     if not url.startswith("https://"):
-        raise ValueError("Use HTTPS")
-    httpx.post(url, json=payload, timeout=8, trust_env=False).raise_for_status()
+        raise ChannelError("Use HTTPS")
+    http_client().post(url, json=payload, timeout=8).raise_for_status()
 
 
 def quiet(d: Destination, hour: int) -> bool:
@@ -368,22 +385,68 @@ def _deliver(ident: int) -> int:
     return failed
 
 
-def dispatch(stop: Callable[[], bool] | None = None) -> int:
+def _channel_batch(channel: int, stop: Callable[[], bool] | None) -> int:
     with SessionLocal() as db:
         ids = list(
             db.scalars(
                 select(Delivery.id)
-                .where(Delivery.due <= time.time(), Delivery.failed.is_(False), Delivery.finished.is_(False))
+                .where(
+                    Delivery.channel == channel,
+                    Delivery.due <= time.time(),
+                    Delivery.failed.is_(False),
+                    Delivery.finished.is_(False),
+                )
                 .order_by(Delivery.due, Delivery.id)
                 .limit(50)
             )
         )
-    failures = 0
     for ident in ids:
         if stop and stop():
             break
-        failures += _deliver(ident)
-    return failures
+        if _deliver(ident):
+            # Give other channels a turn before retrying a slow destination.
+            return 1
+    return 0
+
+
+class ChannelQueue:
+    """Each channel has at most one active batch per worker, including across polls."""
+
+    def __init__(self, pool: ThreadPoolExecutor):
+        self.pool = pool
+        self.jobs: dict[int, Future[int]] = {}
+
+    def poll(self, stop: Callable[[], bool] | None, wait: bool = False) -> int:
+        failures = 0
+        for key, job in list(self.jobs.items()):
+            if job.done():
+                del self.jobs[key]
+                failures += job.result()
+        if stop and stop():
+            return failures
+        with SessionLocal() as db:
+            channels = list(
+                db.scalars(
+                    select(Delivery.channel)
+                    .where(Delivery.due <= time.time(), Delivery.finished.is_(False), Delivery.failed.is_(False))
+                    .group_by(Delivery.channel)
+                    .order_by(func.min(Delivery.due), Delivery.channel)
+                )
+            )
+        for channel in channels:
+            if channel not in self.jobs:
+                self.jobs[channel] = self.pool.submit(_channel_batch, channel, stop)
+        if wait:
+            failures += sum(job.result() for job in self.jobs.values())
+            self.jobs.clear()
+        return failures
+
+
+def dispatch(stop: Callable[[], bool] | None = None, queue: ChannelQueue | None = None) -> int:
+    if queue is not None:
+        return queue.poll(stop)
+    with ThreadPoolExecutor(8) as pool:
+        return ChannelQueue(pool).poll(stop, wait=True)
 
 
 def main() -> int:
@@ -412,5 +475,7 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except ChannelError as exc:
+        sys.exit(str(exc))
     except Exception:
         sys.exit("Invalid channel file, encryption key or database configuration.")

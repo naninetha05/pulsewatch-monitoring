@@ -156,7 +156,7 @@ def test_scheduler_survives_job_failures(client, monkeypatch, caplog):
             raise RuntimeError("confidential")
         return MetricIn(status_code=200, latency_ms=10)
 
-    def fake_dispatch(stopping):
+    def fake_dispatch(stopping, queue):
         sends.append(1)
         if len(sends) == 1:
             raise ValueError("private")
@@ -170,7 +170,7 @@ def test_scheduler_survives_job_failures(client, monkeypatch, caplog):
         calls.append(1)
         if len(calls) > 100:
             raise AssertionError("scheduler did not recover")
-        if len(sends) >= 2 and len(attempts) >= 2:
+        if len(sends) >= 2 and f"job=probe id={mid}" in caplog.text:
             stop.set()
         real_sleep(0.02)
 
@@ -184,7 +184,8 @@ def test_scheduler_survives_job_failures(client, monkeypatch, caplog):
     with SessionLocal() as db:
         assert db.query(models.WorkerState).one().delivery_failures == 1
         assert db.query(models.Metric).one().status_code == 200
-        assert db.get(models.Lease, f"monitor:{mid}") is None
+        assert db.get(models.Lease, f"monitor:{mid}").until > time.time()
+    assert len(attempts) == 1 and not worker.due({bad})
 
 
 def test_interrupted_scheduled_check_releases_only_owned_lease(client, monkeypatch):

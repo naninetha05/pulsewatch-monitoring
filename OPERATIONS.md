@@ -1,5 +1,24 @@
 # Operating PulseWatch 2
 
+## SQLite backup and restore
+
+SQLite uses write-ahead logging. Copying only the live .db file can omit committed
+changes in its WAL. Run the SQLite online backup command from a private directory.
+Check the source path first and choose a fresh destination on a volume with enough space.
+
+```sh
+sqlite3 -readonly pulsewatch.db ".backup pulsewatch-before-upgrade.db"
+sqlite3 -readonly pulsewatch-before-upgrade.db "PRAGMA integrity_check; PRAGMA foreign_key_check;"
+```
+
+Expect one ok and no foreign-key violations. Verify recent sample IDs, monitor
+counts and account access on a restored copy. Protect the backup and encryption
+key separately. A live snapshot omits later writes. For cutover, stop the API,
+workers and other writers before the final snapshot. Restore into an empty
+directory with no stale WAL or SHM sidecars, point the matching version and
+original configuration at that file and check readiness before resuming traffic.
+For PostgreSQL use a verified pg_dump and rehearse pg_restore into a fresh database.
+
 ## Upgrade from 1.0 or 2.0
 
 Stop all workers and the API. Back up the database and existing .env. Test
@@ -52,7 +71,7 @@ use the optional assistant. PULSEWATCH_RATE_LIMIT defaults to 120 protected
 requests per minute per key per process. The independent failed-login and public
 limits default to 20 and 60 per IP per minute. Only accept forwarded client IPs
 from trusted reverse proxies. Set Uvicorn's FORWARDED_ALLOW_IPS to the explicit proxy addresses. Use a gateway for global quotas.
-The dashboard shell, docs, /health, /ready and aggregate /metrics are public.
+The dashboard shell, docs, /health, /ready and aggregate /metrics are public. The metrics endpoint includes failed authentication counts, channel IDs and delivery error classes. Restrict it to the monitoring network at the ingress.
 
 ## Worker policies
 
@@ -113,8 +132,8 @@ PULSEWATCH_CONFIRMATIONS defaults to 2 consecutive unhealthy samples at any
 severity. The worst severity wins. PULSEWATCH_FAILURE_THRESHOLD=3 and
 PULSEWATCH_FAILURE_WINDOW=5 also open on three unhealthy checks in a full
 five-sample window ending in failure. The threshold defaults to 0 (disabled).
-PULSEWATCH_RECOVERY_CONFIRMATIONS controls consecutive healthy results. Set it to 1 for v1 behavior. PULSEWATCH_ALERT_LATENCY_MS defaults
-to 1000. Recovery takes one healthy sample. Run a worker even for external
+PULSEWATCH_RECOVERY_CONFIRMATIONS controls consecutive healthy results. Ratio mode requires at least two to prevent flapping. PULSEWATCH_ALERT_LATENCY_MS defaults
+to 1000. Without ratio mode the default recovery takes one healthy sample. Run a worker even for external
 senders to deliver notifications. No providers are configured initially.
 
 Save only the destinations you need in a protected channels.json.
@@ -136,7 +155,12 @@ are retained. Drain pending work before removing a destination. Set min_severity
 critical to suppress warnings. SMTP supports implicit TLS or starttls=true with port 587.
 `python -m app.notify --test` sends a real message to every configured destination,
 including during quiet hours. Inspect GET /api/v1/admin/deliveries?failed=true.
-PULSEWATCH_DELIVERY_MAX_ATTEMPTS defaults to 5. Failed rows remain for inspection.
+PULSEWATCH_DELIVERY_MAX_ATTEMPTS defaults to 5. Failed rows remain for inspection until the configured retention period expires. Up to eight destinations run concurrently per worker. Jobs for one destination run sequentially within each worker.
+Migration reliability_04 uses sent_at=0 as an unknown historical delivery time
+for legacy reminders of active incidents. A pending escalation-only channel is
+suppressed on recovery. For legacy channels with both escalation and repeat enabled,
+v2 cannot distinguish a queued escalation from a sent repeat. Those channels
+receive recovery to avoid missing a resolution.
 The database stores encrypted settings. Secure or remove the plaintext file.
 Email uses SMTP over TLS. Webhooks receive a JSON text field. Quiet hours are
 integer UTC hours with exclusive end. Equal hours disable quiet time.
@@ -168,7 +192,7 @@ Review suggestions independently. No external AI calls occur by default.
 Provision PostgreSQL first and stop older writers before upgrading.
 Pre-create a Secret named pulsewatch with PULSEWATCH_DATABASE_URL,
 PULSEWATCH_API_KEY and PULSEWATCH_ENCRYPTION_KEY. Build the reviewed image and
-supply the exact digest via IMAGE. The default pulsewatch:review is local only.
+supply the exact digest via IMAGE. The chart targets v2.1.0. Until that image is published, explicitly supply a locally built image accessible to the cluster.
 The pre-install and pre-upgrade Job uses the same Secret and image.
 
 ```sh

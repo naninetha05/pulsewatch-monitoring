@@ -73,8 +73,7 @@ Compose uses its own PostgreSQL volume. Preserve existing passwords on upgrade.
 | Render Blueprint | Paid web service, worker and shared PostgreSQL | Encryption key, policy JSON and a verified database migration plan |
 
 The published v2.0.0 image supports anonymous pulls at
-`ghcr.io/naninetha05/pulsewatch-monitoring:v2.0.0`. Build this branch for audit
-testing. Its schema and policies require matching API and worker code.
+`ghcr.io/naninetha05/pulsewatch-monitoring:v2.0.0`. The v2.1.0 changes are pending release. Build from source for now and use matching API and worker versions.
 Read the [upgrade and deployment guide](OPERATIONS.md) before switching versions.
 
 ## Feature matrix

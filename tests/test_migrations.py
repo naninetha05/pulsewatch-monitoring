@@ -41,7 +41,7 @@ def test_upgrade(tmp_path, source):
     db = sqlite3.connect(path)
     try:
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("reliability_03",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("reliability_04",)
         if source != "fresh":
             assert db.execute("SELECT id,name FROM monitors").fetchall() == [(8, "legacy")]
             assert db.execute("SELECT samples,successful,latency_sum FROM metric_hours").fetchall() == [(1, 1, 15)]
@@ -49,6 +49,7 @@ def test_upgrade(tmp_path, source):
             assert db.execute("SELECT message FROM alerts").fetchone() == ("existing alert",)
             assert db.execute("SELECT id FROM metrics").fetchall() == [(1,)]
             if source != "v1":
+                assert db.execute("SELECT sent_at FROM deliveries").fetchone() == (0,)
                 assert db.execute("SELECT digest FROM accounts").fetchone() == ("digest",)
                 assert db.execute("SELECT kind,severity,attempts FROM deliveries").fetchone() == (
                     "reminder",

@@ -40,7 +40,7 @@ def test_failure_cap_and_redaction(client, service, monkeypatch, caplog):
     monkeypatch.setattr(settings, "delivery_max_attempts", 2)
     response = httpx.Response(404, request=httpx.Request("POST", URL))
     post = Mock(return_value=response)
-    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr(httpx.Client, "post", post)
     for attempt in (1, 2):
         assert notify.dispatch() == 1
         with SessionLocal() as db:
@@ -83,7 +83,7 @@ def test_reconcile_legacy_and_named_channel(service, monkeypatch):
         assert db.query(Channel).one().id == before.channel
         assert db.query(Delivery).one().id == before.id
     post = Mock()
-    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr(httpx.Client, "post", post)
     assert notify.dispatch(stop=lambda: True) == 0
     post.assert_not_called()
     assert notify.dispatch() == 0
@@ -171,3 +171,56 @@ def test_cli_all_destinations(service, monkeypatch, capsys):
     for invalid in ({"kind": "telegram"}, {"kind": "email"}, {"kind": "webhook", "url": "http://example.org/"}):
         with pytest.raises(ValueError):
             notify.configure(json.dumps([invalid]))
+
+
+def test_channels_do_not_block_each_other(service, monkeypatch):
+    from threading import Event
+
+    fast = Event()
+    order = []
+    notify.configure(json.dumps([HOOK, dict(HOOK, url="https://other.example/")]))
+
+    def send(dest, body):
+        if dest.url == URL:
+            if not fast.wait(2):
+                order.append("blocked")
+            raise TimeoutError()
+        order.append("fast")
+        fast.set()
+
+    monkeypatch.setattr(notify, "send", send)
+    service()
+    assert notify.dispatch() == 1
+    assert order == ["fast"]
+
+
+def test_upgraded_repeat_and_unsent_escalation(service, monkeypatch):
+    notify.configure(
+        json.dumps([dict(HOOK, repeat_minutes=30), dict(HOOK, url="https://escalate.example/", escalate_minutes=5)])
+    )
+    service()
+    with SessionLocal.begin() as db:
+        for d in db.query(Delivery):
+            d.incident_id = None
+            d.opened_at = None
+            d.sent_at = 0
+            d.kind = "reminder"
+    service(200)
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda dest, body: sent.append((dest.url, body.split()[0])))
+    notify.dispatch()
+    assert sent == [(URL, "Closed")]
+
+
+def test_prune_failed(service, monkeypatch):
+    from app.worker import cleanup
+
+    notify.configure(json.dumps([HOOK]))
+    service()
+    with SessionLocal.begin() as db:
+        row = db.query(Delivery).one()
+        row.failed = True
+        row.due = 0
+    cleanup()
+    with SessionLocal() as db:
+        assert not db.query(Delivery).count()
