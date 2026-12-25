@@ -1,11 +1,14 @@
 # Changelog
 
-## 2.1.0 · Unreleased, pending independent retest
+## 2.1.0 · 2026-12-25
 
 - Schedule failed checks at their configured interval and dispatch channels independently.
 - Restore recovery notices for legacy repeat channels and require two healthy results in ratio mode.
 - Reuse HTTP connections, prune failed deliveries and document WAL-safe backups.
-- Gate tag publication on tests. Live Helm installation, Render deployment and PostgreSQL performance benchmarking remain unverified.
+- Require database, security and image checks before stable image publication.
+- Rehearse historical upgrades on SQLite and PostgreSQL 16. Repair delivery references and index latest checks.
+- Add shared request quotas, cross-process cache invalidation and a read-only retention preview.
+- Validate Compose and Helm templates. Live Kubernetes and Render deployments remain unverified.
 
 - Isolate probe failures, track worker health and record reasons and retry timing.
 - Count mixed unhealthy samples together. HTTP defaults to 2xx. Review existing policies.
