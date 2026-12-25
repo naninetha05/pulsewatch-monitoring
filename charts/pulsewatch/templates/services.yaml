@@ -25,25 +25,57 @@ spec:
         app: {{ $.Release.Name }}-{{ $role }}
     spec:
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 90
+      {{- if and (eq $role "worker") $.Values.policySecret }}
+      volumes:
+        - name: policy
+          secret:
+            secretName: {{ $.Values.policySecret | quote }}
+      {{- end }}
       containers:
         - name: {{ $role }}
           image: {{ $.Values.image | quote }}
+          resources: {{ toYaml $.Values.resources | nindent 12 }}
+          env:
+            - name: PULSEWATCH_SHARED_LIMITS
+              value: "true"
           envFrom:
             - secretRef:
                 name: {{ $.Values.secret }}
           securityContext:
             runAsNonRoot: true
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
           {{- if eq $role "worker" }}
           command: ["python", "-m", "app.worker"]
+          livenessProbe:
+            exec:
+              command: ["python", "-m", "app.worker", "--healthcheck"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 8
+          {{- if $.Values.policySecret }}
+          volumeMounts:
+            - name: policy
+              mountPath: /config
+              readOnly: true
+          {{- end }}
           args:
+            {{- if $.Values.policySecret }}
+            - "--policy"
+            - "/config/policy.json"
+            {{- end }}
             {{- range $.Values.approved }}
             - "--allow"
             - {{ . | quote }}
             {{- end }}
           {{- else }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
           readinessProbe:
             httpGet:
               path: /ready

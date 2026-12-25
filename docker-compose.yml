@@ -1,10 +1,25 @@
+x-service: &service
+  image: pulsewatch:review
+  read_only: true
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777"]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  environment: &shared
+    PULSEWATCH_DATABASE_URL: postgresql+psycopg://pulsewatch:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/pulsewatch
+    PULSEWATCH_ENCRYPTION_KEY: ${PULSEWATCH_ENCRYPTION_KEY:-}
+    PULSEWATCH_PUBLIC_IDS: ${PULSEWATCH_PUBLIC_IDS:-[]}
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
 services:
   db:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: pulsewatch
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-locally}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: pulsewatch
+    restart: unless-stopped
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -12,19 +27,47 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-
-  api:
+  migrate:
     build: .
-    ports:
-      - "127.0.0.1:8000:8000"
-    environment:
-      PULSEWATCH_DATABASE_URL: postgresql+psycopg://pulsewatch:${POSTGRES_PASSWORD:-change-me-locally}@db:5432/pulsewatch
-      PULSEWATCH_ENCRYPTION_KEY: ${PULSEWATCH_ENCRYPTION_KEY:-}
-      PULSEWATCH_PUBLIC_IDS: ${PULSEWATCH_PUBLIC_IDS:-[]}
-      PULSEWATCH_API_KEY: ${PULSEWATCH_API_KEY:-}
+    <<: *service
     depends_on:
       db:
         condition: service_healthy
-
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    healthcheck:
+      disable: true
+  api:
+    pull_policy: never
+    <<: *service
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+    environment:
+      <<: *shared
+      PULSEWATCH_API_KEY: ${PULSEWATCH_API_KEY:?Set PULSEWATCH_API_KEY in .env}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      PULSEWATCH_REQUIRE_WORKER: "true"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import http.client as h; c=h.HTTPConnection('127.0.0.1',8000,timeout=2); c.request('GET','/ready'); exit(int(c.getresponse().status!=200))"]
+      interval: 5s
+      retries: 12
+  worker:
+    pull_policy: never
+    <<: *service
+    restart: unless-stopped
+    stop_grace_period: 90s
+    command: ["python", "-m", "app.worker", "--policy", "/config/policy.json"]
+    volumes:
+      - type: bind
+        source: ${PULSEWATCH_POLICY_FILE:-./deploy/empty.json}
+        target: /config/policy.json
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker", "--healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 volumes:
   pgdata:

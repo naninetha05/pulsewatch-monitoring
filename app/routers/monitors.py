@@ -1,14 +1,14 @@
 import time
 from datetime import timedelta, timezone
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import select, update
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import delete, exists, select
 from sqlalchemy.orm import Session
 
-from app import models, schemas
+from app import incidents, models, schemas
 from app.config import settings
 from app.database import get_db
-from app.notify import transition
 from app.security import require_api_key
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_api_key)])
@@ -49,6 +49,8 @@ def update_monitor(monitor_id: int, payload: schemas.MonitorUpdate, db: Session 
     monitor = _get_monitor(db, monitor_id)
     for field, value in payload.model_dump(exclude_unset=True, exclude_none=True).items():
         setattr(monitor, field, str(value) if field == "target_url" else value)
+    if not monitor.enabled:
+        incidents.change(db, monitor, None, "monitor disabled")
     db.commit()
     db.refresh(monitor)
     return monitor
@@ -56,15 +58,16 @@ def update_monitor(monitor_id: int, payload: schemas.MonitorUpdate, db: Session 
 
 @router.delete("/monitors/{monitor_id}", status_code=204)
 def delete_monitor(monitor_id: int, db: Session = Depends(get_db)):
-    from sqlalchemy import delete
 
-    monitor = _get_monitor(db, monitor_id)
+    _get_monitor(db, monitor_id)
     if monitor_id in settings.public_ids:
         raise HTTPException(409, "Remove the public status ID before deleting this monitor")
-    for model in (models.Event, models.Maintenance, models.Delivery):
+    for model in (models.Event, models.Maintenance, models.Delivery, models.Hourly, models.Alert, models.Metric):
         db.execute(delete(model).where(model.monitor_id == monitor_id))
     db.execute(delete(models.Lease).where(models.Lease.key == f"monitor:{monitor_id}"))
-    db.delete(monitor)
+    db.execute(delete(models.RequestCounter).where(models.RequestCounter.bucket == f"status:{monitor_id}"))
+    models.bump_status(db)
+    db.execute(delete(models.Monitor).where(models.Monitor.id == monitor_id))
     db.commit()
     return Response(status_code=204)
 
@@ -72,63 +75,8 @@ def delete_monitor(monitor_id: int, db: Session = Depends(get_db)):
 @router.post("/monitors/{monitor_id}/metrics", response_model=schemas.MetricOut, status_code=201)
 def ingest_metric(monitor_id: int, payload: schemas.MetricIn, db: Session = Depends(get_db)):
     monitor = _get_monitor(db, monitor_id)
-    up = 100 <= payload.status_code < 500
-    metric = models.Metric(monitor_id=monitor.id, latency_ms=payload.latency_ms, status_code=payload.status_code, up=up)
-    db.add(metric)
-    # Serialize incident transitions per monitor, including on SQLite.
-    db.execute(update(models.Monitor).where(models.Monitor.id == monitor_id).values(enabled=models.Monitor.enabled))
-    severity = None
-    if not up:
-        severity = "critical"
-        reason = f"HTTP {payload.status_code}" if payload.status_code else "connection failed"
-        message = f"{monitor.name} down: {reason}"
-    elif payload.latency_ms > settings.alert_latency_ms:
-        severity = "warning"
-        message = f"{monitor.name} slow: {payload.latency_ms:.0f} ms"
-
-    now = time.time()
-    paused = db.scalar(
-        select(models.Maintenance.id).where(
-            models.Maintenance.monitor_id == monitor_id, models.Maintenance.start <= now, models.Maintenance.end > now
-        )
-    )
-    if paused or not monitor.enabled:
-        db.commit()
-        return metric
-    if severity and settings.confirmations > 1:
-        prior = list(
-            db.scalars(
-                select(models.Metric)
-                .where(models.Metric.monitor_id == monitor_id)
-                .order_by(models.Metric.id.desc())
-                .limit(settings.confirmations - 1)
-            )
-        )
-        if len(prior) < settings.confirmations - 1 or any(
-            ("critical" if not item.up else "warning" if item.latency_ms > settings.alert_latency_ms else None)
-            != severity
-            for item in prior
-        ):
-            db.commit()
-            return metric
-    active = db.scalars(
-        select(models.Alert)
-        .where(models.Alert.monitor_id == monitor_id, models.Alert.resolved.is_(False))
-        .order_by(models.Alert.id)
-    ).all()
-    for alert in active:
-        if alert.severity == severity:
-            alert.message = message
-            severity = None
-        else:
-            alert.resolved = True
-            transition(db, monitor, "closed", alert.severity)
-    if severity:
-        transition(db, monitor, "opened", severity)
-        db.add(models.Alert(monitor_id=monitor_id, severity=severity, message=message))
-    db.commit()
-    db.refresh(metric)
-    return metric
+    up = 200 <= payload.status_code < 300 if payload.outcome == "unknown" else payload.outcome in {"up", "warning"}
+    return incidents.record(db, monitor, models.Metric(monitor_id=monitor_id, up=up, **payload.model_dump()))
 
 
 @router.get("/monitors/{monitor_id}/metrics", response_model=list[schemas.MetricOut])
@@ -145,15 +93,24 @@ def list_metrics(monitor_id: int, limit: int = 100, db: Session = Depends(get_db
 
 
 @router.get("/alerts", response_model=list[schemas.AlertOut])
-def list_alerts(resolved: bool | None = None, db: Session = Depends(get_db)):
+def list_alerts(
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    resolved: bool | None = None,
+    db: Session = Depends(get_db),
+):
     stmt = select(models.Alert).order_by(models.Alert.id.desc())
     if resolved is not None:
         stmt = stmt.where(models.Alert.resolved == resolved)
-    return db.scalars(stmt).all()
+    return db.scalars(stmt.limit(limit).offset(offset)).all()
 
 
-@router.get("/overview")
+@router.get("/overview", response_model=list[schemas.Service])
 def overview(db: Session = Depends(get_db)):
+    return service_rows(db)
+
+
+def service_rows(db: Session, ids: list[int] | None = None):
     latest_id = (
         select(models.Metric.id)
         .where(models.Metric.monitor_id == models.Monitor.id)
@@ -162,32 +119,44 @@ def overview(db: Session = Depends(get_db)):
         .correlate(models.Monitor)
         .scalar_subquery()
     )
-    rows = db.execute(
-        select(models.Monitor, models.Metric)
+    now = time.time()
+    paused = exists(
+        select(models.Maintenance.id).where(
+            models.Maintenance.monitor_id == models.Monitor.id,
+            models.Maintenance.start <= now,
+            models.Maintenance.end > now,
+        )
+    )
+    stmt = (
+        select(models.Monitor, models.Metric, paused)
         .outerjoin(models.Metric, models.Metric.id == latest_id)
         .order_by(models.Monitor.name)
     )
-    now = time.time()
-    paused = set(
-        db.scalars(
-            select(models.Maintenance.monitor_id).where(models.Maintenance.start <= now, models.Maintenance.end > now)
-        )
-    )
+    if ids is not None:
+        stmt = stmt.where(models.Monitor.id.in_(ids))
     result = []
-    for monitor, sample in rows:
+    for monitor, sample, maintenance in db.execute(stmt):
         state = "Waiting"
-        if monitor.id in paused:
+        if maintenance:
             state = "Maintenance"
         elif not monitor.enabled:
             state = "Disabled"
+        elif (
+            sample is None
+            and now - monitor.created_at.replace(tzinfo=monitor.created_at.tzinfo or timezone.utc).timestamp()
+            >= monitor.interval_seconds * 3
+        ):
+            state = "Stale"
         elif sample:
             state = "Up" if sample.up else "Down"
             if sample.up and sample.latency_ms > settings.alert_latency_ms:
                 state = "Slow"
+            if sample.outcome == "warning":
+                state = "Warning"
             recorded = sample.recorded_at
             if recorded.tzinfo is None:
                 recorded = recorded.replace(tzinfo=timezone.utc)
-            if models.utcnow() - recorded > timedelta(seconds=2 * monitor.interval_seconds):
+            if models.utcnow() - recorded > timedelta(seconds=3 * monitor.interval_seconds):
                 state = "Stale"
         result.append(
             {

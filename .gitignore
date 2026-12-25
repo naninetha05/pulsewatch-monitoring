@@ -11,3 +11,8 @@ __pycache__/
 channels.json
 policy.json
 .env.*
+
+*.db-wal
+*.db-shm
+*.sqlite*
+*.db-journal

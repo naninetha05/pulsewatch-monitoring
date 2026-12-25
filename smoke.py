@@ -1,13 +1,16 @@
 """Chromium smoke test for CI. Requires Playwright and Chromium."""
 
 import os
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 import httpx
+import uvicorn
 from playwright.sync_api import sync_playwright
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -17,9 +20,17 @@ with tempfile.TemporaryDirectory() as tmp:
         PULSEWATCH_PUBLIC_IDS="[1]",
         PULSEWATCH_DATABASE_URL=f"sqlite:///{Path(tmp).as_posix()}/smoke.db",
     )
-    server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", "8765"], env=env)
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], env=env, check=True)
+    os.environ.update(env)
+    from app.database import engine
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    url = f"http://127.0.0.1:{sock.getsockname()[1]}"
+    server = uvicorn.Server(uvicorn.Config("app.main:app"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
     try:
-        url = "http://127.0.0.1:8765"
         with httpx.Client(base_url=url, headers={"X-API-Key": "ci-browser"}, trust_env=False) as api:
             for _ in range(100):
                 try:
@@ -36,14 +47,16 @@ with tempfile.TemporaryDirectory() as tmp:
                     "/api/v1/monitors/1/metrics", json={"status_code": 200, "latency_ms": latency}
                 ).raise_for_status()
         with sync_playwright() as p:
-            browser = p.chromium.launch()
+            browser = p.chromium.launch(channel=os.getenv("PW_BROWSER_CHANNEL"))
             page = browser.new_page()
             page.goto(url)
             page.fill("#key", "ci-browser")
             page.click("#login button")
             page.wait_for_selector("#list svg", timeout=7000)
             assert "Private" in page.inner_text("#list")
-            page.click("summary")
+            if path := os.getenv("PW_SCREENSHOT"):
+                page.screenshot(path=path, full_page=True)
+            page.locator("summary").first.click()
             page.fill("#name", "Check from browser")
             page.fill("#url", "https://example.org/app")
             page.click("#create button")
@@ -58,5 +71,7 @@ with tempfile.TemporaryDirectory() as tmp:
             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
             browser.close()
     finally:
-        server.terminate()
-        server.wait(timeout=15)
+        server.should_exit = True
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+        engine.dispose()

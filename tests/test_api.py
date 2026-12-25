@@ -33,7 +33,8 @@ def test_validation(client):
     assert r.status_code == 422
 
 
-def test_metrics_and_alerts(client):
+def test_metrics_and_alerts(client,monkeypatch):
+    monkeypatch.setattr(settings,'confirmations',1)
     mid = _create(client).json()["id"]
     ok = client.post(f"/api/v1/monitors/{mid}/metrics", json={"latency_ms": 50, "status_code": 200})
     assert ok.status_code == 201 and ok.json()["up"] is True
@@ -60,7 +61,8 @@ def test_api_key_enforced(client, monkeypatch):
     assert client.get("/health").status_code == 200
 
 
-def test_overview_and_recovery(client):
+def test_overview_and_recovery(client,monkeypatch):
+    monkeypatch.setattr(settings,'confirmations',1)
     assert "Service overview" in client.get("/").text
     mid = _create(client).json()["id"]
     path = f"/api/v1/monitors/{mid}/metrics"

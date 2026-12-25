@@ -17,6 +17,8 @@ No database or secrets are needed. For documentation changes, preview Markdown a
 Follow the README setup, then run these checks from the repository root.
 
 ```sh
+python -m pip install -r requirements-dev.txt
+node tests/demo.cjs
 ruff check .
 python -m pytest -q --cov=app --cov-fail-under=90
 python -m mypy app --check-untyped-defs

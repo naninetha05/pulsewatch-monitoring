@@ -68,7 +68,7 @@ def test_delivery(client, encrypted, monkeypatch):
     assert not client.get(base + "/alerts").json()
     push(client, mid)
     post = Mock()
-    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr(httpx.Client, "post", post)
     notify.dispatch()
     assert "Opened" in post.call_args.kwargs["json"]["text"]
     with SessionLocal() as db:
@@ -93,7 +93,7 @@ def test_delivery(client, encrypted, monkeypatch):
 def test_transport(monkeypatch, kind):
     post = Mock()
     smtp = MagicMock()
-    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr(httpx.Client, "post", post)
     monkeypatch.setattr(notify.smtplib, "SMTP_SSL", smtp)
     notify.send(
         notify.Destination(kind=kind, url=url, username="u", sender="a@example.org", recipient="b@example.org"), "hello"
@@ -168,7 +168,7 @@ def test_heartbeat(client, monkeypatch, tmp_path):
         sample.recorded_at -= timedelta(days=200)
         db.commit()
     worker.cleanup()
-    assert client.get(base + "/overview").json()[0]["state"] == "Waiting"
+    assert client.get(base + "/overview").json()[0]["state"] == "Stale"
 
 
 def test_probes(monkeypatch):
@@ -179,30 +179,37 @@ def test_probes(monkeypatch):
         "notAfter": "Jan  1 00:00:00 2099 GMT"
     }
     monkeypatch.setattr(probes.ssl, "create_default_context", lambda **kw: context)
-    response = Mock()
+    response = Mock(status_code=200)
     response.raise_for_status.return_value.json.return_value = {
         "events": [{"eventAction": "expiration", "eventDate": "2099-01-01T00:00:00Z"}]
     }
     monkeypatch.setattr(httpx, "get", lambda *a, **kw: response)
     for kind in ["dns", "tls", "tcp", "domain"]:
-        assert probes.check(url, probes.Policy(kind=kind)) == 200
+        assert probes.check(url, probes.Policy(kind=kind)).outcome == "up"
     stream = MagicMock()
     stream.__enter__.return_value.status_code = 200
     stream.__enter__.return_value.iter_raw.return_value = [b"ready"]
     monkeypatch.setattr(httpx.Client, "stream", lambda *a, **kw: stream)
-    assert probes.check(url, probes.Policy(method="POST", body="x", keyword="ready")) == 200
-    assert probes.check(url, probes.Policy(keyword="missing")) == 503
-    assert probes.check(url, probes.Policy(expected=201)) == 503
-    check = Mock(side_effect=[0, 503, 204])
+    assert probes.check(url, probes.Policy(method="POST", body="x", keyword="ready")).outcome == "up"
+    assert probes.check(url, probes.Policy(keyword="missing")).outcome == "down"
+    assert probes.check(url, probes.Policy(expected=201)).outcome == "down"
+    check = Mock(
+        side_effect=[
+            probes.ProbeResult("down", "timeout"),
+            probes.ProbeResult("down", "unavailable", 503),
+            probes.ProbeResult("up", "HTTP 204", 204),
+        ]
+    )
     monkeypatch.setattr(probes, "check", check)
     assert probes.run(url, probes.Policy(retries=2)).status_code == 204
 
 
 def test_escalation_and_suppression(client, encrypted, monkeypatch):
+    monkeypatch.setattr(settings, "confirmations", 1)
     mid = add(client)
     notify.configure(json.dumps([{"kind": "webhook", "url": url, "escalate_minutes": 5}]))
     post = Mock()
-    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr(httpx.Client, "post", post)
     push(client, mid)
     notify.dispatch()
     post.assert_not_called()
@@ -215,7 +222,7 @@ def test_escalation_and_suppression(client, encrypted, monkeypatch):
     post.assert_called_once()
     push(client, mid, 200)
     notify.dispatch()
-    post.assert_called_once()
+    assert post.call_count == 2 and "Closed" in post.call_args.kwargs["json"]["text"]
     client.post(
         f"{base}/monitors/{mid}/maintenance", json={"start": time.time() - 10, "end": time.time() + 30, "note": "plan"}
     )

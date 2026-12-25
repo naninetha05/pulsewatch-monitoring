@@ -1,8 +1,9 @@
 name: CI
 
 on:
+  workflow_call:
   push:
-    branches: [main]
+    branches: [main, release/v2.1.0]
   pull_request:
 
 permissions:
@@ -12,22 +13,86 @@ jobs:
   lint-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Exercise disposable SMTP over STARTTLS
+        run: |
+          pip install aiosmtpd==1.4.6
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -keyout /tmp/smtp.key -out /tmp/smtp.pem -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1'
+          PW_TEST_SMTP=1 SSL_CERT_FILE=/tmp/smtp.pem PW_SMTP_KEY=/tmp/smtp.key python -m pytest -q tests/test_smtp.py
       - name: Lint
         run: ruff check .
       - name: Test
         run: python -m pytest -q --cov=app --cov-fail-under=90
       - run: python -m mypy app --check-untyped-defs
-      - run: alembic upgrade head && alembic current
-      - uses: azure/setup-helm@v4
-      - run: helm lint charts/pulsewatch && helm template check charts/pulsewatch --set 'approved[0]=https://example.org/' > /dev/null
+      - run: alembic upgrade head && alembic check
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+      - run: |
+          helm lint charts/pulsewatch
+          helm template check charts/pulsewatch --set policySecret=ci-policy > /tmp/rendered.yml
+          grep -q -- '--policy' /tmp/rendered.yml
+          grep -q 'secretName: "ci-policy"' /tmp/rendered.yml
+          grep -q 'pre-install,pre-upgrade' /tmp/rendered.yml
       - run: pip install playwright && playwright install chromium
-      - run: python smoke.py
+      - run: PW_SCREENSHOT=dashboard.png python smoke.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: dashboard
+          path: dashboard.png
+      - run: node tests/demo.cjs && node tests/welcome.cjs
+      - run: python benchmark.py
+
+  database:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+        postgres: ["0", "1"]
+    services:
+      pg:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: pulsewatch_test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Rehearse actual tagged upgrades
+        env:
+          PW_TEST_PG: ${{ matrix.postgres }}
+        run: |
+          git fetch origin tag v1.0.0 tag v2.0.0
+          if [[ "$PW_TEST_PG" == 1 ]]; then
+            for db in legacy_1 legacy_2 bench; do
+              PGPASSWORD=ci createdb -h localhost -U postgres "$db"
+            done
+          fi
+          python verify_upgrades.py
+      - if: matrix.postgres == '1' && matrix.python == '3.13'
+        run: PW_TEST_PG=1 python benchmark.py
+      - if: matrix.postgres == '1'
+        env:
+          PULSEWATCH_DATABASE_URL: postgresql+psycopg://postgres:ci@localhost:5432/pulsewatch_test
+        run: |
+          alembic upgrade v2
+          psql postgresql://postgres:ci@localhost/pulsewatch_test -c "INSERT INTO monitors VALUES (9,'legacy','https://example.org/',60,true,now()); INSERT INTO metrics VALUES (1,9,1,200,true,now());"
+          alembic upgrade head
+          alembic check
+          psql postgresql://postgres:ci@localhost/pulsewatch_test -Atc 'SELECT samples FROM metric_hours' | grep -x 1
+      - run: python -m pytest -q --tb=short
+        env:
+          PW_TEST_PG: ${{ matrix.postgres }}
 
   image:
     needs: lint-test
@@ -36,25 +101,23 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
-      - name: Check the worker against a live API and PostgreSQL
-        run: |
-          export PULSEWATCH_API_KEY=ci-ephemeral
-          docker compose up --build -d --wait --wait-timeout 120
-          curl -fsS -H 'X-API-Key: ci-ephemeral' -H 'Content-Type: application/json' -d '{"name":"API","target_url":"http://127.0.0.1:8000/health"}' http://127.0.0.1:8000/api/v1/monitors
-          docker compose exec -T api python -m app.worker --once --allow http://127.0.0.1:8000/health
-          curl -fsS -H 'X-API-Key: ci-ephemeral' http://127.0.0.1:8000/api/v1/overview | jq -e '.[0].latest.status_code == 200'
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: bash .github/compose-check.sh
+      - if: failure()
+        run: POSTGRES_PASSWORD=ci PULSEWATCH_API_KEY=ci docker compose logs --tail 60
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Log in to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
+          platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           tags: |
             ghcr.io/${{ github.repository }}:${{ github.sha }}

@@ -3,7 +3,12 @@ const services=["Checkout API","Storefront","Search API","Image delivery"];
 let selected=0,step=0,incident=null,history=[],samples=[];
 const days=()=>Number($("period").value);
 const count=()=>days()*1440;
-const failures=i=>history.filter(e=>e.id===i&&step-e.step<count()).length*2;
+// Measure elapsed minutes within the selected window, including a live outage.
+function failures(i, now=Date.now()){
+ const start=now-count()*60000;
+ return history.filter(e=>e.id===i).reduce((total,e)=>
+  total+Math.max(0,Math.min(now,e.end??now)-Math.max(start,e.start))/60000,0);
+}
 const uptime=i=>(100*(1-failures(i)/count())).toFixed(3)+"%";
 function latency(i,t){
  const x=t+i*133;
@@ -37,18 +42,18 @@ function draw(){
  services.forEach((name,i)=>{
   const down=incident===i;
   const row=document.createElement(pub?"div":"button");row.className="row";row.dataset.service=i;
-  const bars=Array.from({length:30},(_,j)=>'<i class="'+(history.some(e=>e.id===i&&Math.floor((step-e.step)*30/count())===29-j)?"off":"")+'"></i>').join("");
+  const bars=Array.from({length:30},(_,j)=>'<i class="'+(history.some(e=>e.id===i&&e.start<=Date.now()-(29-j)*count()*2000&&(e.end??Date.now())>Date.now()-(30-j)*count()*2000)?"off":"")+'"></i>').join("");
   row.innerHTML='<strong>'+name+'</strong><span class="'+(down?"bad":"tag")+'">'+(down?"Down":"Up")+'</span><div class="ticks" aria-hidden="true">'+bars+'</div><span>'+uptime(i)+'</span>'+(pub?"":'<span>'+(down?"HTTP 503":latency(i,step)+" ms")+'</span>');
   if(!pub){row.setAttribute("aria-pressed",selected===i);row.onclick=()=>{selected=i;draw()}}
   $("services").append(row);
   if(!pub&&String(i)===focused)row.focus({preventScroll:true});
  });
- $("events").innerHTML=history.length?history.slice(0,8).map(e=>'<div class="row"><strong>'+services[e.id]+'</strong><span class="'+(e.closed?"tag":"bad")+'">'+(e.closed?"Resolved":"Critical")+'</span><small>'+e.time+' · Two failed checks'+(e.closed?" · Recovered "+e.closed:"")+'</small></div>').join(""):'<div class="row">No incidents recorded in this demo session.</div>';
+ $("events").innerHTML=history.length?history.slice(0,8).map(e=>'<div class="row"><strong>'+services[e.id]+'</strong><span class="'+(e.closed?"tag":"bad")+'">'+(e.closed?"Resolved":"Critical")+'</span><small>'+e.time+' · Simulated outage'+(e.closed?" · Recovered "+e.closed:"")+'</small></div>').join(""):'<div class="row">No incidents recorded in this demo session.</div>';
 }
 const clock=()=>new Date().toLocaleTimeString();
 $("simulate").onclick=()=>{
- if(incident===null){incident=selected;history.unshift({id:selected,step,time:clock()})}
- else{history[0].closed=clock();incident=null}
+ if(incident===null){incident=selected;history.unshift({id:selected,step,start:Date.now(),time:clock()})}
+ else{history[0].end=Date.now();history[0].closed=clock();incident=null}
  draw();
 };
 $("reset").onclick=()=>{selected=step=0;incident=null;history=[];$("period").value="1";draw()};
