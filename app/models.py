@@ -29,6 +29,7 @@ class Metric(Base):
     __tablename__ = "metrics"
     __table_args__ = (
         CheckConstraint("latency_ms >= 0 AND latency_ms <= 600000", name="ck_metric_latency"),
+        Index("ix_metric_monitor_latest", "monitor_id", "id"),
         Index("ix_metric_monitor_time", "monitor_id", "recorded_at", "id"),
     )
     maintenance: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
@@ -39,7 +40,7 @@ class Metric(Base):
     total_ms: Mapped[float | None]
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    monitor_id: Mapped[int] = mapped_column(ForeignKey("monitors.id", ondelete="CASCADE"), index=True)
+    monitor_id: Mapped[int] = mapped_column(ForeignKey("monitors.id", ondelete="CASCADE"))
     latency_ms: Mapped[float] = mapped_column(Float)
     status_code: Mapped[int] = mapped_column(Integer)
     up: Mapped[bool] = mapped_column(Boolean)
@@ -173,24 +174,25 @@ class RequestCounter(Base):
     hits: Mapped[int] = mapped_column(BigInteger)
 
 
-# Invalidate committed snapshots across processes. Never expose the local
-# snapshot after a write from another API replica or a worker.
-
-
+# Keep independent monitor writes off a single shared row. The revision
+# commits or rolls back with its samples, events and maintenance edits.
 @event.listens_for(Session, "after_flush")
 def refresh_status(session, context):
-    if any(
-        isinstance(row, (Metric, Monitor, Event, Maintenance, Alert))
+    monitors = {
+        row.id if isinstance(row, Monitor) else row.monitor_id
         for rows in (session.new, session.dirty, session.deleted)
         for row in rows
-    ):
-        bump_status(session)
+        if isinstance(row, (Metric, Monitor, Event, Maintenance, Alert))
+    }
+    for mid in sorted(monitors):
+        bump_status(session, f"status:{mid}")
 
 
-def bump_status(session):
+def bump_status(session, bucket="status"):
     from sqlalchemy import text
 
     session.execute(
-        text("""INSERT INTO request_counters(bucket,minute,hits) VALUES ('status',-1,1)
-        ON CONFLICT(bucket,minute) DO UPDATE SET hits=request_counters.hits+1""")
+        text("""INSERT INTO request_counters(bucket,minute,hits) VALUES (:bucket,-1,1)
+        ON CONFLICT(bucket,minute) DO UPDATE SET hits=request_counters.hits+1"""),
+        {"bucket": bucket},
     )

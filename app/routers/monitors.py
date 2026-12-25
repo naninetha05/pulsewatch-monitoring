@@ -65,6 +65,8 @@ def delete_monitor(monitor_id: int, db: Session = Depends(get_db)):
     for model in (models.Event, models.Maintenance, models.Delivery, models.Hourly, models.Alert, models.Metric):
         db.execute(delete(model).where(model.monitor_id == monitor_id))
     db.execute(delete(models.Lease).where(models.Lease.key == f"monitor:{monitor_id}"))
+    db.execute(delete(models.RequestCounter).where(models.RequestCounter.bucket == f"status:{monitor_id}"))
+    models.bump_status(db)
     db.execute(delete(models.Monitor).where(models.Monitor.id == monitor_id))
     db.commit()
     return Response(status_code=204)

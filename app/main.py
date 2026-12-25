@@ -94,7 +94,7 @@ def prometheus(db: Session = Depends(get_db)) -> str:
         "stale_monitors": len(stale_ids(db)),
         "deliveries_pending": db.scalar(select(func.count(delivery.id)).filter_by(finished=False, failed=False)),
         "delivery_failures_total": db.scalar(select(func.sum(models.WorkerState.delivery_failures))),
-        "failed_auth_total": security.failed_auth_total(),
+        "failed_auth_total": security.failed_auth_total(db),
     }
     lines = []
     for name, val in values.items():

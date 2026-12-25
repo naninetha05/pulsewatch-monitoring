@@ -43,7 +43,7 @@ jobs:
         with:
           name: dashboard
           path: dashboard.png
-      - run: node tests/demo.cjs
+      - run: node tests/demo.cjs && node tests/welcome.cjs
       - run: python benchmark.py
 
   database:

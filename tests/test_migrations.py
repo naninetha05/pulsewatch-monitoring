@@ -45,7 +45,7 @@ def test_upgrade(tmp_path, source):
         assert "ix_deliveries_due" in {r[1] for r in db.execute("PRAGMA index_list(deliveries)")}
         assert {r[2] for r in db.execute("PRAGMA foreign_key_list(deliveries)")} == {"monitors", "channels"}
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("shared_05",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("latest_06",)
         if source != "fresh":
             assert db.execute("SELECT id,name FROM monitors").fetchall() == [(8, "legacy")]
             assert db.execute("SELECT samples,successful,latency_sum FROM metric_hours").fetchall() == [(1, 1, 15)]

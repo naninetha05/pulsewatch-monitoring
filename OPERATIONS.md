@@ -46,7 +46,7 @@ To correct a bad sample while writers are stopped, first back up the database.
 Run `python -m app.sample_admin --monitor 1 --sample 42 --backup sample-42.json --confirm`
 with the actual IDs and a new private file. This removes one sample, adjusts its
 hourly total and records an audit entry. Existing incident and delivery history
-stays intact. Restart the API to refresh cached public data.
+stays intact. The next public request checks the updated revision.
 
 ## Accounts
 
@@ -87,6 +87,12 @@ and are excluded from retries. Removing a channel clears its live reference.
 Rehearse both historical tags with `python verify_upgrades.py` after fetching tags.
 The database matrix runs these checks in fresh databases on PostgreSQL 16 too.
 The 3.13 PostgreSQL job benchmarks one million samples and a 300k-row deletion.
+[PostgreSQL 16 baseline](https://github.com/naninetha05/pulsewatch-monitoring/actions/runs/51780838843/job/160079680265)
+at d305548 (50 monitors, 20 warm requests each) measured 2095 ms and 2089 ms
+median for 7-day and 30-day dashboards, 4.2 ms for cached public status and
+0.182 seconds for deletion. These numbers are runner-specific. Revision latest_06
+replaces the single monitor index with (monitor_id, id) for descending sample
+lookups. Allow extra disk space and a maintenance window for index creation.
 The CI image job uses an isolated TLS receiver and the lint job tests local
 STARTTLS with PW_TEST_SMTP=1. Neither requires production provider credentials.
 

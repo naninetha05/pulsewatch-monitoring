@@ -220,8 +220,16 @@ def public_snapshot(db: Session) -> tuple[PublicStatus, int]:
     if not settings.public_ids:
         raise HTTPException(404, "Public status disabled")
     from app.models import RequestCounter
-    revision = db.scalar(select(RequestCounter.hits).filter_by(bucket="status",minute=-1))
-    key = (settings.brand, tuple(settings.public_ids),revision)
+
+    buckets = ["status", *(f"status:{mid}" for mid in settings.public_ids)]
+    revision = tuple(
+        db.execute(
+            select(RequestCounter.bucket, RequestCounter.hits)
+            .where(RequestCounter.minute == -1, RequestCounter.bucket.in_(buckets))
+            .order_by(RequestCounter.bucket)
+        )
+    )
+    key = (settings.brand, tuple(settings.public_ids), revision)
     with _guard:
         cached = _cache.get(key)
         if cached and cached[0] > time.monotonic():

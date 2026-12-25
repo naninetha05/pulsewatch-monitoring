@@ -47,10 +47,12 @@ window = 0
 _failed_auth = 0
 
 
-def failed_auth_total() -> int:
+def failed_auth_total(db: Session | None = None) -> int:
     if settings.shared_limits:
-        with SessionLocal() as db:
-            return int(db.scalar(select(RequestCounter.hits).filter_by(bucket="failed", minute=-1)) or 0)
+        if db is None:
+            with SessionLocal() as session:
+                return failed_auth_total(session)
+        return int(db.scalar(select(RequestCounter.hits).filter_by(bucket="failed", minute=-1)) or 0)
     with lock:
         return _failed_auth
 
