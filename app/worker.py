@@ -22,8 +22,8 @@ from sqlalchemy.engine import CursorResult
 
 from app.config import settings
 from app.database import SessionLocal, engine, require_schema
-from app.incidents import mark_stale, prune_history
-from app.models import Event, Lease, Maintenance, Metric, Monitor, WorkerState, utcnow
+from app.incidents import mark_stale, retention_rules
+from app.models import Lease, Maintenance, Metric, Monitor, WorkerState, utcnow
 from app.notify import ChannelQueue, dispatch
 from app.probes import Policy, run
 from app.routers.monitors import ingest_metric
@@ -170,15 +170,23 @@ def due(approved: set[str]) -> list[Monitor]:
         )
 
 
-def cleanup() -> None:
-    cutoff = utcnow() - timedelta(days=settings.retention_days)
-    # Delete whole UTC buckets so retained summaries and raw data agree.
-    cutoff = cutoff.replace(minute=0, second=0, microsecond=0)
+def cleanup(preview: bool = False) -> dict[str, int]:
+    from sqlalchemy import func
+
+    from app.models import bump_status
+
+    cutoff = (utcnow() - timedelta(days=settings.retention_days)).replace(minute=0, second=0, microsecond=0)
     with SessionLocal() as db:
-        db.execute(delete(Metric).where(Metric.monitor_id.in_(select(Monitor.id)), Metric.recorded_at < cutoff))
-        db.execute(delete(Event).where(Event.created_at < cutoff))
-        prune_history(db, cutoff)
-        db.commit()
+        counts = {}
+        for model, condition in retention_rules(cutoff):
+            if preview:
+                counts[model.__tablename__] = db.scalar(select(func.count()).select_from(model).where(condition)) or 0
+            else:
+                db.execute(delete(model).where(condition))
+        if not preview:
+            bump_status(db)
+            db.commit()
+        return counts
 
 
 def heartbeat(worker_id: str, failures: int = 0) -> None:
@@ -286,7 +294,14 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--once", action="store_true")
     mode.add_argument("--healthcheck", action="store_true", help="Check this host's last worker heartbeat and exit")
+    mode.add_argument("--preview-retention", action="store_true", help="Count eligible rows without deleting any")
     args = parser.parse_args()
+    if args.preview_retention:
+        import json
+
+        require_schema()
+        print(json.dumps(cleanup(preview=True), sort_keys=True))
+        return
     if args.healthcheck:
         require_schema()
         if not healthy():

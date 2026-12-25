@@ -224,3 +224,28 @@ def test_prune_failed(service, monkeypatch):
     cleanup()
     with SessionLocal() as db:
         assert not db.query(Delivery).count()
+
+
+def test_concurrent_delivery_claims(service, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    notify.configure(json.dumps([HOOK]))
+    service()
+    with SessionLocal() as db:
+        ident = db.query(Delivery).one().id
+    sender = Mock()
+    monkeypatch.setattr(notify, "send", sender)
+    ready = Barrier(8)
+
+    def claim(_):
+        ready.wait(timeout=10)
+        return notify._deliver(ident)
+
+    with ThreadPoolExecutor(8) as pool:
+        assert list(pool.map(claim, range(8))) == [0] * 8
+    sender.assert_called_once()
+    notify.configure("[]")
+    with SessionLocal() as db:
+        row = db.get(Delivery, ident)
+        assert row.finished and row.channel is None and row.original_channel is not None

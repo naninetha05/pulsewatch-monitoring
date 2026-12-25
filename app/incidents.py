@@ -3,7 +3,7 @@
 import time
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, select, true, update
+from sqlalchemy import select, true, update
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -160,14 +160,17 @@ def mark_stale():
         db.commit()
 
 
-def prune_history(db: Session, cutoff: datetime):
+def retention_rules(cutoff: datetime):
+    from app.models import Event, RequestCounter
+
     now = utcnow()
-    db.execute(delete(Audit).where(Audit.created_at < now - timedelta(days=settings.audit_retention_days)))
-    db.execute(delete(Alert).where(Alert.resolved.is_(True), Alert.created_at < cutoff))
-    db.execute(delete(LoginSession).where(LoginSession.expires_at < now.timestamp()))
-    db.execute(
-        delete(Delivery).where(
-            (Delivery.finished.is_(True) | Delivery.failed.is_(True)), Delivery.due < cutoff.timestamp()
-        )
-    )
-    db.execute(delete(Hourly).where(Hourly.hour < cutoff))
+    return [
+        (Metric, (Metric.monitor_id.in_(select(Monitor.id))) & (Metric.recorded_at < cutoff)),
+        (Event, Event.created_at < cutoff),
+        (Audit, Audit.created_at < now - timedelta(days=settings.audit_retention_days)),
+        (Alert, Alert.resolved.is_(True) & (Alert.created_at < cutoff)),
+        (LoginSession, LoginSession.expires_at < now.timestamp()),
+        (Delivery, (Delivery.finished.is_(True) | Delivery.failed.is_(True)) & (Delivery.due < cutoff.timestamp())),
+        (Hourly, Hourly.hour < cutoff),
+        (RequestCounter, (RequestCounter.minute >= 0) & (RequestCounter.minute < int(now.timestamp() // 60) - 1)),
+    ]

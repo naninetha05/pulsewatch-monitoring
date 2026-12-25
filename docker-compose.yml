@@ -1,5 +1,9 @@
 x-service: &service
   image: pulsewatch:review
+  read_only: true
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777"]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
   environment: &shared
     PULSEWATCH_DATABASE_URL: postgresql+psycopg://pulsewatch:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/pulsewatch
     PULSEWATCH_ENCRYPTION_KEY: ${PULSEWATCH_ENCRYPTION_KEY:-}

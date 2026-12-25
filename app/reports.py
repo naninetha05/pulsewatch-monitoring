@@ -209,7 +209,7 @@ def invalidate():
 def public(request: Request, response: Response, db: Session = Depends(get_db)) -> PublicStatus | Response:
     snapshot, remaining = public_snapshot(db)
     etag = 'W/"' + hashlib.sha256(snapshot.model_dump_json().encode()).hexdigest() + '"'
-    headers = {"ETag": etag, "Cache-Control": f"public, max-age={remaining}, must-revalidate"}
+    headers = {"ETag": etag, "Cache-Control": "public, no-cache"}
     if etag in [v.strip() for v in request.headers.get("if-none-match", "").split(",")]:
         return Response(status_code=304, headers=headers)
     response.headers.update(headers)
@@ -219,7 +219,9 @@ def public(request: Request, response: Response, db: Session = Depends(get_db)) 
 def public_snapshot(db: Session) -> tuple[PublicStatus, int]:
     if not settings.public_ids:
         raise HTTPException(404, "Public status disabled")
-    key = (settings.brand, tuple(settings.public_ids))
+    from app.models import RequestCounter
+    revision = db.scalar(select(RequestCounter.hits).filter_by(bucket="status",minute=-1))
+    key = (settings.brand, tuple(settings.public_ids),revision)
     with _guard:
         cached = _cache.get(key)
         if cached and cached[0] > time.monotonic():

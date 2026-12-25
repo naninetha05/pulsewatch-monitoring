@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     require_worker: bool = False
     worker_timeout: int = Field(default=60, ge=5)
     audit_retention_days: int = Field(default=100, ge=1)
+    shared_limits: bool = False
     public_cache_seconds: int = Field(default=10, ge=0, le=60)
     maintenance_max_days: int = Field(default=7, ge=1, le=365)
     retention_days: int = Field(default=100, ge=1)

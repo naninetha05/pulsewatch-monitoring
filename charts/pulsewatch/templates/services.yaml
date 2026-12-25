@@ -36,11 +36,15 @@ spec:
         - name: {{ $role }}
           image: {{ $.Values.image | quote }}
           resources: {{ toYaml $.Values.resources | nindent 12 }}
+          env:
+            - name: PULSEWATCH_SHARED_LIMITS
+              value: "true"
           envFrom:
             - secretRef:
                 name: {{ $.Values.secret }}
           securityContext:
             runAsNonRoot: true
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]

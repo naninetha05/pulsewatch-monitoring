@@ -17,14 +17,14 @@ import pyotp
 from cryptography.fernet import Fernet
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.database import get_db
-from app.models import Account, Audit, LoginSession
+from app.database import SessionLocal, get_db
+from app.models import Account, Audit, LoginSession, RequestCounter
 
 logger = logging.getLogger(__name__)
 
@@ -48,15 +48,37 @@ _failed_auth = 0
 
 
 def failed_auth_total() -> int:
+    if settings.shared_limits:
+        with SessionLocal() as db:
+            return int(db.scalar(select(RequestCounter.hits).filter_by(bucket="failed", minute=-1)) or 0)
     with lock:
         return _failed_auth
 
 
-def _limit(bucket: str, maximum: int) -> None:
+def _increment(db: Session, bucket: str, minute: int) -> int:
+    result = db.scalar(
+        text("""
+        INSERT INTO request_counters(bucket,minute,hits) VALUES (:bucket,:minute,1)
+        ON CONFLICT(bucket,minute) DO UPDATE SET hits=request_counters.hits+1 RETURNING hits
+    """),
+        {"bucket": bucket, "minute": minute},
+    )
+    return int(result)
+
+
+def _limit(bucket: str, maximum: int, db: Session) -> None:
     global window
     now = int(time.time())
+    minute = now // 60
+    if settings.shared_limits:
+        if bucket.startswith("failed:"):
+            _increment(db, "failed", -1)
+        hits = _increment(db, digest(bucket), minute)
+        db.commit()
+        if hits > maximum:
+            raise HTTPException(429, "Try again next minute", headers={"Retry-After": str(60 - now % 60)})
+        return
     with lock:
-        minute = now // 60
         if window != minute:
             requests.clear()
             window = minute
@@ -70,16 +92,18 @@ def _ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def public_limit(request: Request) -> None:
-    _limit(f"public:{_ip(request)}", settings.public_rate_limit)
+def public_limit(request: Request, db: Session = Depends(get_db)) -> None:
+    _limit(f"public:{_ip(request)}", settings.public_rate_limit, db)
 
 
-def _deny(request: Request, message: str = "Invalid or expired credential") -> Never:
+def _deny(request: Request, db: Session, message: str = "Invalid or expired credential") -> Never:
     global _failed_auth
+    if settings.shared_limits:
+        db.rollback()
     with lock:
         _failed_auth += 1
     ip = _ip(request)
-    _limit(f"failed:{ip}", min(settings.failed_auth_limit, settings.rate_limit))
+    _limit(f"failed:{ip}", min(settings.failed_auth_limit, settings.rate_limit), db)
     logger.warning("Authentication failed for client %s", ip)
     raise HTTPException(401, message)
 
@@ -88,33 +112,33 @@ def _account_key(request: Request, db: Session, key: str, otp: str | None) -> Ac
     now = time.time()
     account = db.scalar(select(Account).where(Account.digest == digest(key)))
     if not account or (account.expires_at is not None and account.expires_at <= now):
-        _deny(request)
+        _deny(request, db)
     if account.factor:
         slot = int(now // 30)
         verifier = pyotp.TOTP(cipher().decrypt(account.factor.encode()).decode())
         if not otp or not verifier.verify(otp, for_time=int(now)):
-            _deny(request, "Current OTP required")
+            _deny(request, db, "Current OTP required")
         claimed = db.execute(
             update(Account)
             .where(Account.id == account.id, Account.digest == account.digest, Account.last_slot < slot)
             .values(last_slot=slot)
         )
         if not cast(CursorResult, claimed).rowcount:
-            _deny(request, "OTP already used")
+            _deny(request, db, "OTP already used")
     return account
 
 
 def _bearer(request: Request, authorization: str, db: Session) -> tuple[Account, LoginSession]:
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not token:
-        _deny(request)
+        _deny(request, db)
     now = time.time()
     session = db.get(LoginSession, digest(token))
     if not session or session.expires_at <= now:
-        _deny(request)
+        _deny(request, db)
     account = db.get(Account, session.account_id)
     if not account or (account.expires_at is not None and account.expires_at <= now):
-        _deny(request)
+        _deny(request, db)
     return account, session
 
 
@@ -141,9 +165,9 @@ def require_api_key(
         name, role, bucket = account.name, account.role, account.digest
         claimed_otp = bool(account.factor)
     else:
-        _deny(request, "API key or session required")
+        _deny(request, db, "API key or session required")
 
-    _limit("key:" + bucket, settings.rate_limit)
+    _limit("key:" + bucket, settings.rate_limit, db)
     write = request.method not in {"GET", "HEAD"}
     path = request.url.path
     admin = path.startswith(("/api/v1/admin", "/api/v1/ai"))
@@ -225,12 +249,12 @@ def login(
     """Exchange an issued key and optional OTP. Bootstrap uses its existing key."""
     response.headers["Cache-Control"] = "no-store"
     if not x_api_key:
-        _deny(request)
+        _deny(request, db)
     if _bootstrap(x_api_key):
-        _limit("key:" + digest(x_api_key), settings.rate_limit)
+        _limit("key:" + digest(x_api_key), settings.rate_limit, db)
         return SessionToken(access_token=None, expires_at=None, role="admin")
     account = _account_key(request, db, x_api_key, x_otp)
-    _limit("key:" + account.digest, settings.rate_limit)
+    _limit("key:" + account.digest, settings.rate_limit, db)
     # Ensure rotation or revocation cannot interleave with issuing a
     # session from a stale key. Acquire the account lock before deletion
     # of expired sessions and retain it until the new session commits.
@@ -240,13 +264,13 @@ def login(
         .values(last_slot=Account.last_slot)
     )
     if not cast(CursorResult, claimed).rowcount:
-        _deny(request)
+        _deny(request, db)
     db.refresh(account)
     now = time.time()
     expires = now + settings.session_minutes * 60
     if account.expires_at is not None:
         if account.expires_at <= now:
-            _deny(request)
+            _deny(request, db)
         expires = min(expires, account.expires_at)
     token = secrets.token_urlsafe(32)
     db.execute(delete(LoginSession).where(LoginSession.account_id == account.id, LoginSession.expires_at <= now))

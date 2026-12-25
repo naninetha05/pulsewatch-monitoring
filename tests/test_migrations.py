@@ -33,6 +33,8 @@ def test_upgrade(tmp_path, source):
                     db.execute("DROP TABLE " + table)
             else:
                 db.execute("INSERT INTO accounts VALUES(1,'old','admin','digest',NULL,0)")
+                db.execute("DROP INDEX IF EXISTS ix_deliveries_due")
+                db.execute("INSERT INTO channels VALUES(1,'opaque')")
                 db.execute("INSERT INTO deliveries VALUES(1,8,1,'Reminder [critical]',1,2)")
         db.close()
     alembic("upgrade", "head")
@@ -40,8 +42,10 @@ def test_upgrade(tmp_path, source):
     alembic("check")
     db = sqlite3.connect(path)
     try:
+        assert "ix_deliveries_due" in {r[1] for r in db.execute("PRAGMA index_list(deliveries)")}
+        assert {r[2] for r in db.execute("PRAGMA foreign_key_list(deliveries)")} == {"monitors", "channels"}
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("reliability_04",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("shared_05",)
         if source != "fresh":
             assert db.execute("SELECT id,name FROM monitors").fetchall() == [(8, "legacy")]
             assert db.execute("SELECT samples,successful,latency_sum FROM metric_hours").fetchall() == [(1, 1, 15)]

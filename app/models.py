@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, event
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.database import Base
 
@@ -107,8 +107,10 @@ class Delivery(Base):
     opened_at: Mapped[float | None]
     failed: Mapped[bool] = mapped_column(default=False, server_default="0")
     id: Mapped[int] = mapped_column(primary_key=True)
-    monitor_id: Mapped[int]
-    channel: Mapped[int]
+    monitor_id: Mapped[int | None] = mapped_column(ForeignKey("monitors.id", ondelete="SET NULL"))
+    channel: Mapped[int | None] = mapped_column(ForeignKey("channels.id", ondelete="SET NULL"))
+    original_channel: Mapped[int | None]
+    original_monitor: Mapped[int | None]
     body: Mapped[str]
     due: Mapped[float] = mapped_column(index=True)
     attempts: Mapped[int] = mapped_column(default=0)
@@ -162,3 +164,33 @@ class QuarantinedMetric(Base):
     status_code: Mapped[int]
     up: Mapped[bool]
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RequestCounter(Base):
+    __tablename__ = "request_counters"
+    bucket: Mapped[str] = mapped_column(primary_key=True)
+    minute: Mapped[int] = mapped_column(primary_key=True)
+    hits: Mapped[int] = mapped_column(BigInteger)
+
+
+# Invalidate committed snapshots across processes. Never expose the local
+# snapshot after a write from another API replica or a worker.
+
+
+@event.listens_for(Session, "after_flush")
+def refresh_status(session, context):
+    if any(
+        isinstance(row, (Metric, Monitor, Event, Maintenance, Alert))
+        for rows in (session.new, session.dirty, session.deleted)
+        for row in rows
+    ):
+        bump_status(session)
+
+
+def bump_status(session):
+    from sqlalchemy import text
+
+    session.execute(
+        text("""INSERT INTO request_counters(bucket,minute,hits) VALUES ('status',-1,1)
+        ON CONFLICT(bucket,minute) DO UPDATE SET hits=request_counters.hits+1""")
+    )

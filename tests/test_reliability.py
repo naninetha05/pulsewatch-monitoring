@@ -156,7 +156,8 @@ def test_dashboard_queries_and_public_cache(client, monkeypatch):
         snapshot = client.get("/public/status")
         assert snapshot.status_code == 200
         assert client.get("/public/status", headers={"If-None-Match": snapshot.headers["etag"]}).status_code == 304
-        assert not statements
+        assert len(statements)==2 and all("request_counters" in s for s in statements)
+        statements.clear()
         reports.invalidate()
         assert client.get("/public/status").status_code == 200
         assert statements

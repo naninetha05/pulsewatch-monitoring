@@ -2,25 +2,36 @@ name: Welcome first contributions
 on:
   issues:
     types: [opened]
-  pull_request_target:
-    types: [opened]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
 permissions:
   contents: read
   issues: write
   pull-requests: write
 jobs:
   welcome:
-    if: github.actor != github.repository_owner && github.event.sender.type == 'User'
+    if: github.event_name == 'issues' || github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       # No checkout or execution of pull request code in this privileged job.
       - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
           script: |
-            const item = context.payload.issue || context.payload.pull_request
+            const project = context.repo
+            const run = context.payload.workflow_run
+            let item = context.payload.issue
+            if (run) {
+              if (!run.head_repository) return
+              const {data: prs} = await github.rest.pulls.list({
+                ...project, state:'open', head:run.head_repository.owner.login+':'+run.head_branch
+              })
+              item = prs.find(p=>p.head.sha === run.head_sha && p.head.repo?.id === run.head_repository.id)
+            }
+            if (!item || item.user.type !== 'User' || item.user.login === project.owner) return
             if (!['FIRST_TIMER','FIRST_TIME_CONTRIBUTOR','NONE'].includes(item.author_association)) return
             const {owner, repo} = context.repo
-            const type = item.pull_request || context.payload.pull_request ? 'pr' : 'issue'
+            const type = run ? 'pr' : 'issue'
             const {data} = await github.rest.search.issuesAndPullRequests({
               q: 'repo:'+owner+'/'+repo+' author:'+item.user.login+' is:'+type,
               sort:'created',order:'asc',per_page:1

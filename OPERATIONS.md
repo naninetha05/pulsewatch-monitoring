@@ -70,7 +70,26 @@ inspect recent successful management changes at /api/v1/admin/audit and
 use the optional assistant. PULSEWATCH_RATE_LIMIT defaults to 120 protected
 requests per minute per key per process. The independent failed-login and public
 limits default to 20 and 60 per IP per minute. Only accept forwarded client IPs
-from trusted reverse proxies. Set Uvicorn's FORWARDED_ALLOW_IPS to the explicit proxy addresses. Use a gateway for global quotas.
+from trusted reverse proxies. Set Uvicorn's FORWARDED_ALLOW_IPS to the explicit proxy addresses. For multiple API processes, set PULSEWATCH_SHARED_LIMITS=true on every replica
+(enabled by the Helm chart). This uses one atomic database counter per hashed
+bucket and UTC minute, adds a write per request and persists the failed-login
+total. Use max rather than sum across replicas for that shared counter.
+Keep clocks synchronized and rate limit abusive traffic at the gateway.
+A valid OTP is consumed when a shared quota is charged even if a later operation fails.
+The public endpoint revalidates an ETag and checks the committed database
+revision before using cached results. Time-only transitions still follow the TTL.
+
+Run `python -m app.worker --preview-retention` to count eligible rows without
+deleting data or starting a worker. Counts may change before the next cleanup.
+Upgrade shared_05 restores the delivery due index and enforces both references.
+Orphaned deliveries retain their old IDs in original_monitor or original_channel
+and are excluded from retries. Removing a channel clears its live reference.
+Rehearse both historical tags with `python verify_upgrades.py` after fetching tags.
+The database matrix runs these checks in fresh databases on PostgreSQL 16 too.
+The 3.13 PostgreSQL job benchmarks one million samples and a 300k-row deletion.
+The CI image job uses an isolated TLS receiver and the lint job tests local
+STARTTLS with PW_TEST_SMTP=1. Neither requires production provider credentials.
+
 The dashboard shell, docs, /health, /ready and aggregate /metrics are public. The metrics endpoint includes failed authentication counts, channel IDs and delivery error classes. Restrict it to the monitoring network at the ingress.
 
 ## Worker policies

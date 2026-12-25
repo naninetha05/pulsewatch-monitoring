@@ -80,9 +80,9 @@ class DeliveryStatus(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
     id: int
-    monitor_id: int
+    monitor_id: int | None
     incident_id: int | None
-    channel: int
+    channel: int | None
     kind: str
     severity: str
     due: float
@@ -147,6 +147,7 @@ def configure(data: str) -> None:
                 is not None
             ):
                 raise ChannelError("Cannot remove a channel with pending deliveries")
+            db.execute(update(Delivery).where(Delivery.channel==row.id).values(original_channel=row.id))
             db.delete(row)
         db.commit()
 
@@ -434,7 +435,7 @@ class ChannelQueue:
                 )
             )
         for channel in channels:
-            if channel not in self.jobs:
+            if channel is not None and channel not in self.jobs:
                 self.jobs[channel] = self.pool.submit(_channel_batch, channel, stop)
         if wait:
             failures += sum(job.result() for job in self.jobs.values())
