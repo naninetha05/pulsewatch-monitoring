@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, codex/audit-remediation]
+    branches: [main, release/v2.1.0]
   pull_request:
 
 permissions:
