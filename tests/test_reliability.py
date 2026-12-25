@@ -165,6 +165,22 @@ def test_delete_and_recreate(client):
     assert client.post(f"{MON}/{mid}/metrics", json=dict(status_code=200, latency_ms=5)).status_code == 404
 
 
+def test_schema_guard_and_lock_contention(client):
+    from concurrent.futures import ThreadPoolExecutor
+
+    import pytest
+
+    from app.database import require_schema
+
+    with ThreadPoolExecutor(4) as pool:
+        claims = list(pool.map(lambda _: worker.claim("contest", 60), range(8)))
+    assert sum(bool(token) for token in claims) == 1
+    with engine.begin() as db:
+        db.exec_driver_sql("UPDATE alembic_version SET version_num='v2'")
+    with pytest.raises(RuntimeError, match="alembic upgrade head"):
+        require_schema()
+
+
 def test_openapi(client):
     for path, routes in client.get("/openapi.json").json()["paths"].items():
         for operation in routes.values():

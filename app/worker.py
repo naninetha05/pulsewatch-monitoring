@@ -166,10 +166,12 @@ def due(approved: set[str]) -> list[Monitor]:
 
 def cleanup() -> None:
     cutoff = utcnow() - timedelta(days=settings.retention_days)
+    # Delete whole UTC buckets so retained summaries and raw data agree.
+    cutoff = cutoff.replace(minute=0, second=0, microsecond=0)
     with SessionLocal() as db:
-        db.execute(delete(Metric).where(Metric.recorded_at < cutoff))
+        db.execute(delete(Metric).where(Metric.monitor_id.in_(select(Monitor.id)), Metric.recorded_at < cutoff))
         db.execute(delete(Event).where(Event.created_at < cutoff))
-        prune_history(db)
+        prune_history(db, cutoff)
         db.commit()
 
 

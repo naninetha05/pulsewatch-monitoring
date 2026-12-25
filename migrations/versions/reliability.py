@@ -26,8 +26,7 @@ def upgrade():
     invalid = "latency_ms NOT BETWEEN 0 AND 600000"
     op.execute(
         "INSERT INTO quarantined_metrics SELECT id,monitor_id,"
-        "CAST(latency_ms AS TEXT),status_code,up,recorded_at FROM metrics WHERE "
-        + invalid
+        "CAST(latency_ms AS TEXT),status_code,up,recorded_at FROM metrics WHERE " + invalid
     )
     op.execute("DELETE FROM metrics WHERE " + invalid)
     with op.batch_alter_table("metrics") as batch:

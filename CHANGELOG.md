@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased · independent review pending
+
+- Isolate probe failures, track worker health and record reasons and retry timing.
+- Count mixed unhealthy samples together. HTTP defaults to 2xx. Review existing policies.
+- Introduce explicit migrations, invalid sample quarantine and hourly summaries.
+- Add account sessions, maintenance controls and notification diagnostics.
+- Include supervised workers and migration steps in deployment templates.
+- Back up data and follow [Operations](OPERATIONS.md) before upgrading.
+
 ## 2.0.0
 
 - Require API credentials and add scoped users, TOTP, audit records and request quotas.

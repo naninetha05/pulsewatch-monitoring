@@ -24,3 +24,6 @@ docker compose exec -T worker test -f /tmp/delivered
 api overview | jq -e 'any(.[]; .name=="API" and .latest.status_code==200)'
 api alerts | jq -e 'any(.[]; .severity=="critical")'
 docker compose exec -T api python -m alembic check
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U pulsewatch -c "INSERT INTO audit (actor,action,created_at) VALUES ('expired','CI',now()-interval '200 days')"
+docker compose exec -T worker python -c 'from app.worker import cleanup; cleanup()'
+docker compose exec -T db psql -U pulsewatch -Atc "SELECT count(*) FROM audit WHERE actor='expired'" | grep -x 0

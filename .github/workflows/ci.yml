@@ -38,6 +38,7 @@ jobs:
           name: dashboard
           path: dashboard.png
       - run: node tests/demo.cjs
+      - run: python benchmark.py
 
   database:
     runs-on: ubuntu-latest

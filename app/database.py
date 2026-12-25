@@ -14,6 +14,7 @@ if engine.dialect.name == "sqlite":
         conn.execute("PRAGMA busy_timeout=15000")
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA cache_size=-8192")
 
 
 class Base(DeclarativeBase):
@@ -25,7 +26,7 @@ def require_schema():
         schema = inspect(db)
         if not schema.has_table("worker_states") or (
             not schema.has_table("alembic_version")
-            or db.scalar(text("SELECT version_num FROM alembic_version")) != "reliability_01"
+            or db.scalar(text("SELECT version_num FROM alembic_version")) != "reliability_02"
         ):
             raise RuntimeError(
                 "PulseWatch schema is missing or outdated. Run python -m alembic upgrade head before startup."

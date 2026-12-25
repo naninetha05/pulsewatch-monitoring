@@ -41,6 +41,7 @@ services:
     environment:
       <<: *shared
       PULSEWATCH_API_KEY: ${PULSEWATCH_API_KEY:?Set PULSEWATCH_API_KEY in .env}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
       PULSEWATCH_REQUIRE_WORKER: "true"
     healthcheck:
       test: ["CMD", "python", "-c", "import http.client as h; c=h.HTTPConnection('127.0.0.1',8000,timeout=2); c.request('GET','/ready'); exit(int(c.getresponse().status!=200))"]

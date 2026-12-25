@@ -1,7 +1,7 @@
 """Shared ingestion path for scheduled and external samples."""
 
 import time
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, select, true, update
 from sqlalchemy.orm import Session
@@ -155,11 +155,10 @@ def mark_stale():
         db.commit()
 
 
-def prune_history(db: Session):
+def prune_history(db: Session, cutoff: datetime):
     now = utcnow()
-    cutoff = now - timedelta(days=settings.retention_days)
     db.execute(delete(Audit).where(Audit.created_at < now - timedelta(days=settings.audit_retention_days)))
     db.execute(delete(Alert).where(Alert.resolved.is_(True), Alert.created_at < cutoff))
     db.execute(delete(LoginSession).where(LoginSession.expires_at < now.timestamp()))
     db.execute(delete(Delivery).where(Delivery.finished.is_(True), Delivery.due < cutoff.timestamp()))
-    db.execute(delete(Hourly).where(Hourly.hour < cutoff.replace(minute=0, second=0, microsecond=0)))
+    db.execute(delete(Hourly).where(Hourly.hour < cutoff))

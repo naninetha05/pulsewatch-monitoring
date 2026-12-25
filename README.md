@@ -22,7 +22,9 @@ on one machine or share PostgreSQL across workers.
 
 [![Simulate an outage and restore Checkout API in the browser demo](docs/recovery.gif)](https://naninetha05.github.io/pulsewatch-monitoring/)
 
-[Full dashboard screenshot](docs/dashboard.png) · [Sample public status page](https://naninetha05.github.io/pulsewatch-monitoring/#status)
+![Running dashboard with synthetic local monitors](docs/live-dashboard.png)
+
+[Browser simulation screenshot](docs/dashboard.png) · [Sample public status page](https://naninetha05.github.io/pulsewatch-monitoring/#status)
 
 ## Start locally
 
@@ -39,7 +41,7 @@ python -m uvicorn app.main:app
 Open the [dashboard](http://127.0.0.1:8000/) and enter the API key from your private
 .env file. In a second terminal run `python demo.py` to populate synthetic
 monitors in a disposable local instance. Use the same directory and environment.
-The dashboard refreshes every 15 seconds for key-only accounts.
+The dashboard refreshes every 15 seconds during a signed-in session.
 
 ### Monitor the local API
 
@@ -57,34 +59,50 @@ approved endpoints. Use --once for one pass over due checks.
 
 ### Docker Compose and cloud
 
-With the private .env above, run `docker compose up --build -d` for PostgreSQL and
-the API. Use `docker compose exec api python -m app.worker --allow http://127.0.0.1:8000/health`
-for the worker. The local Python and Compose defaults use different databases.
+Use the private .env above. Copy `deploy/ci.json` to `policy.json` for a local health
+check and add `PULSEWATCH_POLICY_FILE=./policy.json` to .env. The default policy
+is empty. Run `docker compose up --build -d` and create a monitor for
+`http://api:8000/health` in the dashboard at http://127.0.0.1:8000/.
+Compose uses its own PostgreSQL volume. Preserve existing passwords on upgrade.
 
-[Deploy the API to Render](https://render.com/deploy?repo=https://github.com/naninetha05/pulsewatch-monitoring)
-using the included Blueprint. Review costs first. It requests a paid instance
-and persistent disk. Retrieve the generated API key privately and supply a
-Fernet encryption key. Use external senders with this API-only deployment.
+| Environment | Included | Operator supplies |
+|---|---|---|
+| Python | Separate API and worker commands | Migration, supervision, private policy and backups |
+| Compose | PostgreSQL, migration, API and supervised worker | Secrets, approved targets and external alert receiver |
+| Helm | Migration Job, API and worker pods | PostgreSQL, image digest, credentials and optional policy Secret |
+| Render Blueprint | Paid web service, worker and shared PostgreSQL | Encryption key, policy JSON and a verified database migration plan |
 
-The image reference is `ghcr.io/naninetha05/pulsewatch-monitoring:v2.0.0`.
-Package visibility can require a GitHub login. See the [Helm instructions](OPERATIONS.md#kubernetes).
+The published v2.0.0 image supports anonymous pulls at
+`ghcr.io/naninetha05/pulsewatch-monitoring:v2.0.0`. Build this branch for audit
+testing. Its schema and policies require matching API and worker code.
+Read the [upgrade and deployment guide](OPERATIONS.md) before switching versions.
+
+## Feature matrix
+
+| Area | Available | Limits |
+|---|---|---|
+| Probes | HTTP GET/POST, headers, keyword, TCP, DNS A/AAAA, TLS and domain expiry, heartbeat | Exact operator policy, no ICMP or regional quorum |
+| Detection | Two consecutive unhealthy samples by default, optional failure ratio, configurable recovery | Staleness needs a running worker and external watchdog |
+| Alerts | HTTPS webhooks, Slack, Discord, Telegram, SMTP, quiet hours and reminders | Configure channels separately. Delivery can repeat after a transport failure |
+| Access | Admin, editor, viewer, expiring keys and TOTP sessions | Per-process quotas, TLS and trusted proxy configuration are external |
+| Reports | Hourly totals, recent chart, CSV and one optional public status page | Sample-based uptime, maintenance samples still count |
 
 ## What a result means
 
 | Reading | Interpretation |
 |---|---|
-| 100–499 | Reachable, including redirects and 4xx, unless an expected status is configured |
-| 500–599 | Failed check, including synthetic 503 for policy mismatches |
-| 0 | Transport or probe failure |
+| HTTP 200–299 | Successful by default, subject to keyword and status policy |
+| Other HTTP statuses | Fail unless explicitly accepted. HTTP redirects are never followed |
+| 0 | No usable HTTP status. Read the check kind, outcome and reason for non-HTTP probes |
 | Over 1000 ms | Slow if otherwise reachable |
-| Two missed intervals | Stale after a previous sample |
+| Three intervals without samples | Stale even when the monitor has never reported |
 | Maintenance | Scheduled suppression of checks and incident transitions |
 
 Uptime is the fraction of reported samples that were reachable, not a
 time-weighted availability guarantee. Missing periods add no samples. The
 last 1, 7, 30 and 90 days are selectable. The chart displays up to 60 recent
 samples. A spike is flagged above three times average latency and 100 ms
-with at least five samples. The service does not follow redirects.
+with at least five samples. RDAP alone permits same-origin redirects.
 
 ## Architecture
 

@@ -2,11 +2,6 @@ databases:
   - name: pulsewatch-db
     plan: basic-256mb
     ipAllowList: []
-envVarGroups:
-  - name: pulsewatch-secrets
-    envVars:
-      - key: PULSEWATCH_ENCRYPTION_KEY
-        sync: false
 services:
   - type: web
     name: pulsewatch
@@ -15,7 +10,8 @@ services:
     healthCheckPath: /ready
     preDeployCommand: python -m alembic upgrade head
     envVars:
-      - fromGroup: pulsewatch-secrets
+      - key: PULSEWATCH_ENCRYPTION_KEY
+        sync: false
       - key: PORT
         value: "8000"
       - key: PULSEWATCH_API_KEY
@@ -30,7 +26,11 @@ services:
     plan: starter
     dockerCommand: python -m app.wait_worker
     envVars:
-      - fromGroup: pulsewatch-secrets
+      - key: PULSEWATCH_ENCRYPTION_KEY
+        fromService:
+          type: web
+          name: pulsewatch
+          envVarKey: PULSEWATCH_ENCRYPTION_KEY
       - key: PULSEWATCH_POLICY_JSON
         sync: false
       - key: PULSEWATCH_DATABASE_URL
