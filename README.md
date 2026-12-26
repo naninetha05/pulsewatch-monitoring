@@ -43,6 +43,10 @@ It starts the API and worker, allows only the bundled internal API health target
 Open [your dashboard](http://127.0.0.1:8000/) and paste only the value of `PULSEWATCH_API_KEY` from
 `.env` into the sign-in form. Look for **Local API** under **Up**. It runs every 30 seconds.
 
+**Trying PulseWatch for the first time?** [Share your setup experience](https://github.com/naninetha05/pulsewatch-monitoring/discussions).
+Mention your OS, whether **Local API** reached **Up**, and the first step that was unclear.
+Leave out keys, private URLs, logs and configuration files.
+
 Keep `.env` private and back it up with your database. Stop with `docker compose stop` and resume with
 `docker compose up -d`. The helper refuses existing configurations. If startup fails after creating
 `.env`, check Docker and port 8000, then use `docker compose up --build -d --wait`. If **Local API**

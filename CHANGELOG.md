@@ -1,5 +1,4 @@
 # Changelog
-
 ## First-run improvements (unreleased)
 
 - Set up a fresh Docker trial and verify a scheduled HTTP check with `python quickstart.py`.

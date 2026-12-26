@@ -1,4 +1,5 @@
 import base64
+import os
 import stat
 import subprocess
 
@@ -15,7 +16,8 @@ def test_private_configuration(tmp_path):
     assert len(base64.urlsafe_b64decode(settings["PULSEWATCH_ENCRYPTION_KEY"])) == 32
     assert settings["PULSEWATCH_POLICY_FILE"] == "./deploy/ci.json"
     assert settings["COMPOSE_PROJECT_NAME"] in settings["PULSEWATCH_IMAGE"]
-    assert not path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO)
+    if os.name == "posix":
+        assert not path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO)
     with pytest.raises(FileExistsError):
         quickstart.initialize(path)
     assert path.read_text() == original
