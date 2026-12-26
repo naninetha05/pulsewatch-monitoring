@@ -69,11 +69,13 @@ with tempfile.TemporaryDirectory() as tmp:
             page.get_by_text("Catalog", exact=False).wait_for(timeout=7000)
             assert "Private" not in page.inner_text("body")
             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(Path("docs/index.html").resolve().as_uri())
             page.click('a[href="alerts.html"]')
             for width in (320, 375, 768, 1024, 1440):
                 page.set_viewport_size({"width": width, "height": 900})
-                page.click("#reset")
+                page.click("#reset-rules")
                 assert "+00:15" in page.inner_text("#headline")
                 for case in ("brief", "repeat", "outage"):
                     page.click(f'[data-case="{case}"]')
@@ -96,6 +98,7 @@ with tempfile.TemporaryDirectory() as tmp:
             page.evaluate('Object.defineProperty(navigator, "clipboard", {value: {writeText: x => window.copied=x}})')
             page.click("#copy")
             assert page.evaluate("window.copied") == page.input_value("#json")
+            assert not errors, errors
             browser.close()
     finally:
         server.should_exit = True
