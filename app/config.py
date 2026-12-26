@@ -1,8 +1,19 @@
-from pydantic import Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+class AlertRule(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmations: int | None = Field(default=None, ge=1, le=10)
+    recovery: int | None = Field(default=None, ge=1, le=10)
+    retry_seconds: int | None = Field(default=None, ge=10, le=20)
+    window_seconds: int = Field(default=3600, ge=10, le=86400)
+    episodes: int | None = Field(default=None, ge=2, le=100)
+    group: str | None = Field(default=None, min_length=1, max_length=80)
+
+
 class Settings(BaseSettings):
+    alert_rules: dict[str, AlertRule] = Field(default_factory=dict)
     model_config = SettingsConfigDict(env_prefix="PULSEWATCH_", env_file=".env", env_ignore_empty=True, extra="ignore")
     database_url: str = "sqlite:///./pulsewatch.db"
 
