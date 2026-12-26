@@ -3,10 +3,10 @@
 import time
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, true, update
+from sqlalchemy import func, select, true, update
 from sqlalchemy.orm import Session
 
-from app.config import settings
+from app.config import AlertRule, settings
 from app.database import SessionLocal
 from app.models import Alert, Audit, Delivery, Hourly, LoginSession, Maintenance, Metric, Monitor, utcnow
 from app.notify import transition
@@ -74,10 +74,51 @@ def record(db: Session, monitor: Monitor, metric: Metric) -> Metric:
     return metric
 
 
+def pattern(db: Session, monitor: Monitor, metric: Metric, rule: AlertRule) -> bool:
+    """Match down events by probe type and status. Count each outage once."""
+    if not (rule.group or rule.episodes):
+        return False
+    cutoff = metric.recorded_at - timedelta(seconds=rule.window_seconds)
+    same = select(Metric.id).where(
+        Metric.recorded_at >= cutoff,
+        Metric.maintenance.is_(False),
+        Metric.up.is_(False),
+        Metric.check_kind == metric.check_kind,
+        Metric.status_code == metric.status_code,
+    )
+    if rule.group:
+        # Serialize group reads until commit, including simultaneous first failures.
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(select(func.pg_advisory_xact_lock(func.hashtext(rule.group))))
+        peers = [name for name, other in settings.alert_rules.items() if other.group == rule.group]
+        peer = same.join(Monitor).where(
+            Monitor.name.in_(peers), Monitor.enabled.is_(True), Monitor.target_url != monitor.target_url
+        )
+        if db.scalar(peer.limit(1)) is not None:
+            return True
+    if rule.episodes:
+        from sqlalchemy.orm import aliased
+
+        prev = aliased(Metric)
+        previous_up = (
+            select(prev.up)
+            .where(prev.monitor_id == monitor.id, prev.id < Metric.id, prev.maintenance.is_(False))
+            .order_by(prev.id.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        starts = same.where(Metric.monitor_id == monitor.id, previous_up.is_not(False)).limit(rule.episodes)
+        return len(db.scalars(starts).all()) >= rule.episodes
+    return False
+
+
 def evaluate(db: Session, monitor: Monitor, metric: Metric):
+    rule = settings.alert_rules.get(monitor.name, AlertRule())
+    streak = rule.confirmations or settings.confirmations
+    recovery = rule.recovery or settings.recovery_confirmations
     size = max(
-        settings.confirmations,
-        settings.recovery_confirmations,
+        streak,
+        recovery,
         settings.failure_window if settings.failure_threshold else 0,
     )
     rows = [
@@ -91,11 +132,10 @@ def evaluate(db: Session, monitor: Monitor, metric: Metric):
     ]
     levels = [severity(row) for row in rows]
     if levels[0] is None:
-        ok = max(settings.recovery_confirmations, 2 if settings.failure_threshold else 1)
+        ok = max(recovery, 2 if settings.failure_threshold else 1)
         if len(rows) >= ok and not any(levels[:ok]):
             change(db, monitor, None, "healthy sample")
         return
-    streak = settings.confirmations
     consecutive = len(rows) >= streak and all(levels[:streak])
     window = settings.failure_window
     ratio = (
@@ -104,6 +144,10 @@ def evaluate(db: Session, monitor: Monitor, metric: Metric):
         and sum(bool(x) for x in levels[:window]) >= settings.failure_threshold
     )
     if not consecutive and not ratio:
+        if not metric.up and pattern(db, monitor, metric, rule):
+            change(
+                db, monitor, "critical", f"Recurring or correlated {metric.check_kind} failure ({metric.status_code})"
+            )
         return
     recent = levels[: streak if consecutive else window]
     worst = "critical" if "critical" in recent else "warning"

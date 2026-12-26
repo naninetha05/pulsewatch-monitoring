@@ -25,7 +25,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="PulseWatch", version="2.1.0", lifespan=lifespan)
+app = FastAPI(title="PulseWatch", version="2.2.0", lifespan=lifespan)
 app.include_router(monitors.router)
 app.include_router(reports.private)
 app.include_router(reports.router)
