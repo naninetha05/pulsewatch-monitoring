@@ -1,4 +1,8 @@
 # Changelog
+## First-run improvements (unreleased)
+
+- Set up a fresh Docker trial and verify a scheduled HTTP check with `python quickstart.py`.
+- Filter the signed-in dashboard by service health and get setup guidance before the first sample.
 
 ## 2.2.0 · Community alert rules
 
