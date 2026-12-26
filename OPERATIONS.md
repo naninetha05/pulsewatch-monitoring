@@ -151,6 +151,48 @@ the worker in staging. A stopped worker cannot send its own alert.
 Three intervals without a sample trigger a warning on the next stale scan.
 Exclude targets without periodic data or set a matching check interval.
 
+## Rehearse an incident locally
+
+Use an **isolated, disposable instance with notification delivery disabled**.
+Follow the [local setup](README.md#start-locally) in a fresh checkout with a new SQLite database
+and a private local `.env`. Start only the API on `127.0.0.1:8000`. Leave the
+worker stopped, configure no channels and keep the default thresholds.
+Skip `demo.py` so the timeline starts empty.
+
+In a second terminal, use the same virtual environment and repository root.
+This submits three synthetic samples directly to a new monitor. It makes no
+probe requests to the target.
+
+```sh
+python - <<'PY'
+from uuid import uuid4
+
+import httpx
+
+from app.config import settings
+
+name = f"Checkout drill {uuid4().hex[:6]}"
+with httpx.Client(
+    base_url="http://127.0.0.1:8000/api/v1/",
+    headers={"X-API-Key": settings.api_key},
+    trust_env=False,
+) as api:
+    monitor = api.post("monitors", json={"name": name, "target_url": "https://example.org"})
+    mid = monitor.raise_for_status().json()["id"]
+    print(name)
+    for code in (503, 503, 200):
+        api.post(
+            f"monitors/{mid}/metrics", json={"status_code": code, "latency_ms": 25}
+        ).raise_for_status()
+PY
+```
+
+The first 503 counts as one failure. The second opens a critical incident.
+The 200 at 25 ms closes it. Sign in to the [local dashboard](http://127.0.0.1:8000/),
+select **Refresh** and find the printed monitor name in **Incident timeline**.
+Expect `critical closed` above `critical opened`, with no open incident for
+that monitor. Stop the API when you are done.
+
 ## Incidents and notification channels
 
 PULSEWATCH_CONFIRMATIONS defaults to 2 consecutive unhealthy samples at any
