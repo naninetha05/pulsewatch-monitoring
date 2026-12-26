@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Preview HTTP failure, retry and recovery rules in the browser and copy a single monitor’s JSON configuration. The simulator uses synthetic checks and never changes a running instance.
+
 ## 2.2.0 · Community alert rules
 
 - Configure failure and recovery counts by monitor name. Schedule an optional 10–20 second confirmation check without holding a worker thread.

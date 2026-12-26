@@ -69,6 +69,36 @@ with tempfile.TemporaryDirectory() as tmp:
             page.get_by_text("Catalog", exact=False).wait_for(timeout=7000)
             assert "Private" not in page.inner_text("body")
             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(Path("docs/index.html").resolve().as_uri())
+            page.click('a[href="alerts.html"]')
+            for width in (320, 375, 768, 1024, 1440):
+                page.set_viewport_size({"width": width, "height": 900})
+                page.click("#reset-rules")
+                assert "+00:15" in page.inner_text("#headline")
+                for case in ("brief", "repeat", "outage"):
+                    page.click(f'[data-case="{case}"]')
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    if case == "brief":
+                        assert "No incident" in page.inner_text("#headline")
+                    elif case == "repeat":
+                        assert "+04:30" in page.inner_text("#headline")
+                page.select_option("#fail", "3")
+                page.select_option("#retry", "60")
+                page.select_option("#recover", "2")
+                page.select_option("#episodes", "0")
+                assert "+02:00" in page.inner_text("#headline")
+                assert page.eval_on_selector("#json", "el => JSON.parse(el.value)") == {
+                    "Checkout API": {"confirmations": 3, "recovery": 2}
+                }
+            page.evaluate('Object.defineProperty(navigator, "clipboard", {value: null, configurable: true})')
+            page.click("#copy")
+            assert "selected" in page.inner_text("#notice")
+            page.evaluate('Object.defineProperty(navigator, "clipboard", {value: {writeText: x => window.copied=x}})')
+            page.click("#copy")
+            assert page.evaluate("window.copied") == page.input_value("#json")
+            assert not errors, errors
             browser.close()
     finally:
         server.should_exit = True

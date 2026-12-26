@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Would this trigger an alert? · PulseWatch</title>
+<meta name="description" content="Try three HTTP failure scenarios, tune retry and recovery rules and copy a PulseWatch monitor configuration. Runs locally in your browser.">
+<style>
+* { box-sizing:border-box }
+body { margin:0; color:#12343a; background:#f3f7f5; font:16px/1.5 system-ui,sans-serif }
+header { background:white; border-bottom:1px solid #d4e2de }
+nav,main { width:min(1080px,92%); margin:auto }
+nav,.brand,.line { display:flex; align-items:center; gap:12px }
+nav { min-height:72px; flex-wrap:wrap; padding:12px 0 }
+a { color:#086555; font-weight:650; text-underline-offset:4px }
+.brand { margin-right:auto; color:#12343a; font-size:21px; letter-spacing:-.04em; text-decoration:none }
+main { padding:42px 0 }
+h1,h2,p { margin:0 }
+h1 { font-size:clamp(32px,5vw,52px); letter-spacing:-.055em; line-height:1.15 }
+h2 { font-size:20px; letter-spacing:-.025em }
+p,small { color:#486268 }
+p { margin-top:8px }
+small { font-size:14px }
+.grid { display:grid; grid-template-columns: minmax(270px, 1fr) minmax(0, 2fr); gap:20px; margin-top:18px; align-items:start }
+section,form { background:white; border:1px solid #d4e2de; border-radius:18px; overflow:hidden }
+.pad { padding:24px; min-width:0; overflow-wrap:anywhere }
+.line { justify-content:space-between; flex-wrap:wrap }
+button,select,textarea { color:inherit; font:inherit; border-radius:9px; background:white; border:1px solid #b8ccc6; padding:10px 14px; min-height:44px }
+button,select { cursor:pointer; font-weight:650 }
+button:hover { background:#e5f6ee }
+:focus-visible { outline:3px solid #2474cc; outline-offset:3px }
+.choices { display:flex; gap:8px; margin-top:28px; flex-wrap:wrap }
+[aria-pressed=true],#copy { color:white; background:#086555; border-color:#086555 }
+label { display:block; font-weight:600; font-size:14px; margin-top:18px }
+select { width:100%; margin-top:5px; font-size:16px }
+#reset-rules { font-size:14px; border:0; color:#086555; padding:0 6px }
+.result { color:white; background:#10383c; padding:24px }
+.result small { color:#94ebcf; font-weight:700; letter-spacing:.1em; font-size:12px }
+.result h2 { font-size:clamp(24px,3.2vw,34px); line-height:1.25; margin:8px 0 }
+.result p { color:#d1e6e3 }
+ol { list-style:none; margin:0; padding:6px 24px 14px }
+li { display:grid; grid-template-columns:60px 58px 1fr; gap:12px; align-items:center; padding:14px 0; font-size:15px }
+li+li { border-top:1px solid #e4ece9 }
+time,code,textarea { font:14px/1.55 ui-monospace,monospace }
+.bad,.good { text-align:center; padding:4px; border-radius:6px; font-weight:bold }
+.bad { background:#ffebe5; color:#963414 }
+.good { background:#dcf6e9; color:#08604a }
+textarea { width:100%; margin-top:12px; background:#f5f9f8; resize:vertical }
+.export { margin-top:20px }
+footer { padding:24px 0 }
+@media(max-width:740px) {
+ .grid { grid-template-columns:1fr }
+ .pad,.result { padding:16px }
+ ol { padding:4px 14px }
+ li { grid-template-columns:46px 42px 1fr; gap:8px; font-size:14px }
+ main { padding-top:24px }
+ .choices button { flex:1 1 auto; font-size:14px }
+}
+</style>
+</head>
+<body>
+<header><nav><a class="brand" href="https://naninetha05.github.io/pulsewatch-monitoring/">
+<svg viewBox="0 0 64 64" width="36" height="36" aria-hidden="true"><rect width="64" height="64" rx="18" fill="#086555"/><circle cx="32" cy="32" r="21" fill="none" stroke="#66c5a4" stroke-width="3"/><path d="M7 33H21L28 17L36 46L43 28L47 33H57" fill="none" stroke="white" stroke-width="4" stroke-linejoin="round"/></svg>
+PulseWatch</a><a href="https://github.com/naninetha05/pulsewatch-monitoring#start-locally">Run locally ↗</a></nav></header>
+<main>
+<h1>Would this trigger an alert?</h1>
+<p>Try a checkout failure and see when an incident opens. This simulation sends no requests or notifications.</p>
+<div class="choices" role="group" aria-label="Failure scenario">
+<button data-case="outage" aria-pressed="true">Checkout outage</button>
+<button data-case="brief" aria-pressed="false">One brief failure</button>
+<button data-case="repeat" aria-pressed="false">Three separate failures</button>
+</div>
+<noscript>Enable JavaScript to simulate checks.</noscript>
+<div class="grid">
+<form class="pad" id="rules">
+<div class="line"><h2>Alert rules</h2><button type="button" id="reset-rules">Reset</button></div>
+<small>Checkout API · 60s interval</small>
+<label>Open after<select id="fail"><option value="1">1 failure</option><option value="2" selected>2 consecutive failures</option><option value="3">3 consecutive failures</option></select></label>
+<label>Recheck first failure after<select id="retry"><option value="10">10 seconds</option><option value="15" selected>15 seconds</option><option value="20">20 seconds</option><option value="60">60 seconds (normal)</option></select></label>
+<label>Close after<select id="recover"><option value="1" selected>1 successful check</option><option value="2">2 successful checks</option></select></label>
+<label>Separate HTTP 503 outages<select id="episodes"><option value="3" selected>Alert on 3 in one hour</option><option value="0">Ignore recurrence</option></select></label>
+</form>
+<section aria-label="Simulated incident timeline">
+<div class="result" role="status" aria-atomic="true"><small>CHECKOUT API &nbsp; / &nbsp; SIMULATION</small><h2 id="headline"></h2><p id="reason"></p></div>
+<ol id="steps" aria-label="Elapsed time, HTTP code and decision"></ol>
+</section>
+</div>
+<section class="pad export">
+<div class="line"><h2>Use these rules in PulseWatch</h2><button id="copy">Copy JSON</button></div>
+<p>Match the exact monitor name. Merge this entry into <code>PULSEWATCH_ALERT_RULES</code> on the API and all workers, then restart them. Keep your other entries.</p>
+<textarea id="json" aria-label="Alert rules JSON" readonly rows="3" spellcheck="false"></textarea>
+<div id="notice" role="status"></div>
+<p><small>Assumes a healthy start, zero internal retries, no grouping, maintenance or failure-ratio rule. Elapsed times use minutes and seconds. Each scenario uses fixed check outcomes. Actual checks and notification delivery may take longer.</small></p>
+</section>
+<footer class="line"><a href="https://github.com/naninetha05/pulsewatch-monitoring/blob/main/OPERATIONS.md#community-alert-rules">Setup guide ↗</a><a href="https://github.com/naninetha05/pulsewatch-monitoring/discussions">Which alert rule would you change? ↗</a></footer>
+</main>
+<script>
+"use strict";
+const scenarios = {
+  outage: [503,503,503,200,200],
+  brief: [503,200,200],
+  repeat: [503,200,200,503,200,200,503,200,200]
+};
+
+// Only simulate healthy HTTP 200 and failed HTTP 503 checks on one monitor.
+function simulate(codes, rule) {
+  let elapsed = 0, down = 0, up = 0, open = false;
+  let starts = [];
+  return codes.map(code => {
+    const at = elapsed;
+    const failed = code === 503;
+    down = failed ? down + 1 : 0;
+    up = failed ? 0 : up + 1;
+    if (rule.episodes) {
+      if (down === 1) starts.push(at);
+      starts = starts.filter(t => at - t <= rule.window_seconds);
+    }
+    const delay = down === 1 && rule.retry_seconds ? rule.retry_seconds : 60;
+    elapsed += delay;
+    let action, opened = false;
+    if (failed) {
+      const streak = down >= rule.confirmations;
+      const recurring = rule.episodes && starts.length >= rule.episodes;
+      if (open) action = "Still down. Incident remains open.";
+      else if (streak || recurring) {
+        open = true;
+        opened = true;
+        action = streak ? down + (down === 1 ? " failed check." : " consecutive failed checks.") : "Three separate outages within an hour.";
+      } else action = "Failure " + down + " of " + rule.confirmations + ". Recheck in " + delay + "s.";
+    } else if (open && up >= rule.recovery) {
+      open = false;
+      action = "Recovered. Incident closed.";
+    } else if (open) action = "Recovery check " + up + " of " + rule.recovery + ".";
+    else action = "Healthy. No open incident.";
+    return {at, code, action, opened, open};
+  });
+}
+
+const get = id => document.getElementById(id);
+const choices = document.querySelectorAll("[data-case]");
+const clock = t => [Math.floor(t / 60), t % 60].map(n => String(n).padStart(2, "0")).join(":");
+function render(scenario) {
+  choices.forEach(b => b.setAttribute("aria-pressed", b.dataset.case === scenario));
+  const rule = {confirmations: Number(get("fail").value), recovery: Number(get("recover").value)};
+  if (get("retry").value !== "60") rule.retry_seconds = Number(get("retry").value);
+  if (get("episodes").value === "3") Object.assign(rule, {episodes:3, window_seconds:3600});
+  const rows = simulate(scenarios[scenario], rule);
+  const first = rows.find(row => row.opened);
+  get("headline").textContent = first ? "First incident at +" + clock(first.at) : "No incident opened";
+  get("reason").textContent = first ? first.action : "Every failure was recorded. No alert threshold was reached.";
+  get("steps").replaceChildren();
+  for (const row of rows) {
+    const li = document.createElement("li");
+    const time = document.createElement("time");
+    time.dateTime = "PT" + row.at + "S";
+    time.textContent = clock(row.at);
+    const status = document.createElement("code");
+    status.className = row.code === 503 ? "bad" : "good";
+    status.textContent = row.code;
+    const explanation = document.createElement("span");
+    explanation.textContent = (row.opened ? "Incident opened. " : "") + row.action;
+    li.append(time, status, explanation);
+    get("steps").append(li);
+  }
+  get("json").value = JSON.stringify({"Checkout API":rule});
+  get("notice").textContent = "";
+}
+choices.forEach(b => b.onclick = () => render(b.dataset.case));
+get("rules").onchange = () => render(document.querySelector("[aria-pressed=true]").dataset.case);
+get("reset-rules").onclick = () => {
+  get("rules").reset();
+  render("outage");
+};
+get("copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(get("json").value);
+    get("notice").textContent = "Copied JSON.";
+  } catch {
+    get("json").focus();
+    get("json").select();
+    get("notice").textContent = "JSON selected. Use your device’s Copy command.";
+  }
+};
+render("outage");
+</script>
+</body>
+</html>
