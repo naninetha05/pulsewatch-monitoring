@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.2.0 · Community alert rules
+
+- Configure failure and recovery counts by monitor name. Schedule an optional 10–20 second confirmation check without holding a worker thread.
+- Detect separate outages within a rolling window and matching failures across explicitly grouped endpoints. Brief failures remain in metric history.
+- Added an independent watcher deployment recipe using the existing worker-aware readiness endpoint. Run it on a separate host to detect host loss.
+
+Thanks to [Sergiu Beșliu](https://x.com/wyodeb_dev) for fast retries and three blips per hour, [Alex](https://x.com/alexunattended) for repeat and cross-endpoint detection, [Stellan](https://x.com/Stellan79) for checkout vs homepage priorities, and [Ox](https://x.com/deploywithox) for asking who watches the monitor.
+
+Upgrade API and workers together. No schema changes. Rules are opt-in. See [configuration and watchdog setup](https://github.com/naninetha05/pulsewatch-monitoring/blob/v2.2.0/OPERATIONS.md#community-alert-rules).
+
+
 ## 2.1.0 · 2026-12-25
 
 - Schedule failed checks at their configured interval and dispatch channels independently.

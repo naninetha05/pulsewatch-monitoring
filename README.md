@@ -72,8 +72,8 @@ Compose uses its own PostgreSQL volume. Preserve existing passwords on upgrade.
 | Helm | Migration Job, API and worker pods | PostgreSQL, image digest, credentials and optional policy Secret |
 | Render Blueprint | Paid web service, worker and shared PostgreSQL | Encryption key, policy JSON and a verified database migration plan |
 
-The published v2.0.0 image supports anonymous pulls at
-`ghcr.io/naninetha05/pulsewatch-monitoring:v2.0.0`. The v2.1.0 changes are pending release. Build from source for now and use matching API and worker versions.
+PulseWatch v2.2.0 adds [per-monitor thresholds, fast retries, repeated outage detection and a separate-host watchdog setup](OPERATIONS.md#community-alert-rules).
+Use matching API and worker versions. Image tag: `ghcr.io/naninetha05/pulsewatch-monitoring:v2.2.0`.
 Read the [upgrade and deployment guide](OPERATIONS.md) before switching versions.
 
 ## Feature matrix

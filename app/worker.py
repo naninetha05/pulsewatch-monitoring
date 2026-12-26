@@ -30,7 +30,7 @@ from app.routers.monitors import ingest_metric
 from app.schemas import MetricIn
 
 log = logging.getLogger("pulsewatch.worker")
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 
 
 def approved_url(value: str) -> str:
@@ -150,6 +150,22 @@ def _perform_claimed(m: Monitor, policy: Policy | None, key: str, token: str) ->
                 check_kind="heartbeat",
                 reason=f"No heartbeat for {seconds:.0f} seconds",
             )
+        rule = settings.alert_rules.get(current.name)
+        if rule and rule.retry_seconds and not heartbeat and rule.retry_seconds < current.interval_seconds:
+            down = not (200 <= sample.status_code < 300) if sample.outcome == "unknown" else sample.outcome == "down"
+            if down:
+                previous = db.scalar(
+                    select(Metric.up)
+                    .where(Metric.monitor_id == m.id, Metric.maintenance.is_(False))
+                    .order_by(Metric.id.desc())
+                    .limit(1)
+                )
+                if previous is not False:
+                    db.execute(
+                        update(Lease)
+                        .where(Lease.key == key, Lease.token == token)
+                        .values(until=now + rule.retry_seconds)
+                    )
         ingest_metric(m.id, sample, db)
         return 1
 

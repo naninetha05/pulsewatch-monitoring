@@ -259,7 +259,7 @@ Review suggestions independently. No external AI calls occur by default.
 Provision PostgreSQL first and stop older writers before upgrading.
 Pre-create a Secret named pulsewatch with PULSEWATCH_DATABASE_URL,
 PULSEWATCH_API_KEY and PULSEWATCH_ENCRYPTION_KEY. Build the reviewed image and
-supply the exact digest via IMAGE. The chart targets v2.1.0. Until that image is published, explicitly supply a locally built image accessible to the cluster.
+supply the exact digest via IMAGE. The chart targets v2.2.0. Until that image is published, explicitly supply a locally built image accessible to the cluster.
 The pre-install and pre-upgrade Job uses the same Secret and image.
 
 ```sh
@@ -280,3 +280,26 @@ same Fernet key for both services and PULSEWATCH_POLICY_JSON for the worker
 The worker waits up to five minutes for the schema. Configure notification channels
 from a trusted shell using the same database and encryption key. Verify a real
 staging probe and test destination before relying on either environment.
+
+## Community alert rules
+
+Set the same environment variable on the API and all workers, then restart them. Keys match exact monitor names. Update rules when renaming or replacing monitors. Example for a shell or Compose .env file:
+
+```sh
+PULSEWATCH_ALERT_RULES='{"Checkout":{"confirmations":2,"retry_seconds":15,"episodes":3,"window_seconds":3600,"group":"store"},"Payments":{"group":"store","episodes":2},"Homepage":{"confirmations":3,"recovery":2}}'
+```
+
+- Failure and recovery counts accept 1–10. Unset counts inherit global settings. Global ratio rules still apply independently and require at least two healthy samples to recover.
+- After the first down result, the scheduler advances the next check to 10–20 seconds if shorter than the normal interval. Subsequent failures resume normal scheduling. This applies to active checks after any internal probe retries. Use zero internal retries to record each attempt separately.
+- Episodes (2–100) count down transitions after an up sample or at the beginning of history. A continuous outage counts once. The rolling window defaults to 3600 seconds (10–86400). Match by probe kind and status code, including code 0 for connection failures. Retain raw samples for the full window.
+- A matching down sample on another enabled URL in the same group within the receiving rule's window can open an incident on the receiving monitor immediately. Only group related services. Maintenance samples are excluded. Check history remains available via GET /api/v1/monitors/{id}/metrics even without an alert.
+
+### Watch the monitor from a separate host
+
+On host A set PULSEWATCH_REQUIRE_WORKER=true. On independent host B use a separate PulseWatch database, worker and notification channel. Add a monitor named Watch-A with a 60-second interval pointing at A's HTTPS readiness URL. Use this policy on B, replacing the example with the same actual URL:
+
+```json
+{"https://a.example.org/ready":{"kind":"http","expected":200,"timeout":5,"retries":0}}
+```
+
+Set PULSEWATCH_ALERT_RULES='{"Watch-A":{"confirmations":3,"retry_seconds":15}}' on B's API and worker. Start B's worker with --policy policy.json. No API key is needed for /ready. Restrict access to B at your proxy. Test on staging by stopping A's worker beyond the worker timeout, observing HTTP 503 and three failures on B, then restarting A and verifying recovery. Test a host outage separately. Shared infrastructure can still fail together. One live worker suffices for readiness.
