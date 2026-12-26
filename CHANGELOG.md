@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.3.0 · Recurring outage alerts
+
+- Preview an outage threshold and its rolling window together on the dashboard. Copy the generated JSON into your existing configuration. The preview does not change live settings.
+- A successful recorded retry clears the consecutive failure streak. Previous outages still count until they age out of the window. This behavior is unchanged.
+- Recurring incident messages and opening notifications now include matching start times in UTC, oldest first. For thresholds above ten, the latest ten are shown. Continuous failures count once.
+
+### Community feedback
+
+Thanks to [u/Saver411](https://www.reddit.com/user/Saver411/) for suggesting that the threshold and evaluation window appear together and asking what a successful retry resets. Thanks to [u/Numerous_Act_5015](https://www.reddit.com/r/ShowYourApp/comments/1yu0q3u/comment/19upi6eu7pgdf/) for suggesting that alerts show each outage time so operators can see the spacing without searching logs.
+
+### Upgrade
+
+Upgrade the API and workers together. No schema migration or rule changes are required from v2.2.0. Existing alert and recovery settings still apply. See the [configuration guide](https://github.com/naninetha05/pulsewatch-monitoring/blob/v2.3.0/OPERATIONS.md#community-alert-rules).
+
+Docker image `ghcr.io/naninetha05/pulsewatch-monitoring:v2.3.0`.
+
 ## 2.2.0 · Community alert rules
 
 - Configure failure and recovery counts by monitor name. Schedule an optional 10–20 second confirmation check without holding a worker thread.

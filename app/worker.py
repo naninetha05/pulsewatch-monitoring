@@ -30,7 +30,7 @@ from app.routers.monitors import ingest_metric
 from app.schemas import MetricIn
 
 log = logging.getLogger("pulsewatch.worker")
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 
 
 def approved_url(value: str) -> str:

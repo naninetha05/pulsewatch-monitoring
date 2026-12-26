@@ -6,7 +6,7 @@ on:
     - cron: "12 5 * * 1"
   pull_request:
   push:
-    branches: [release/v2.2.0]
+    branches: [release/v2.3.0]
 permissions:
   contents: read
 jobs:

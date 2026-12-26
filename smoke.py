@@ -61,6 +61,13 @@ with tempfile.TemporaryDirectory() as tmp:
             page.fill("#url", "https://example.org/app")
             page.click("#create button")
             page.get_by_text("Check from browser", exact=True).wait_for(timeout=7000)
+            page.click("#rulePanel summary")
+            page.fill("#ruleName", "Checkout")
+            page.fill("#episodes", "4")
+            page.fill("#windowSeconds", "900")
+            assert page.inner_text("#ruleJson") == '{"Checkout":{"episodes":4,"window_seconds":900}}'
+            page.fill("#episodes", "1")
+            assert "Checkout" not in page.inner_text("#ruleJson")
             page.click("#theme")
             page.click("#logout")
             assert not page.inner_text("#list")
