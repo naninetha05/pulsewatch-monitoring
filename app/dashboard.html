@@ -53,6 +53,25 @@ output { white-space:pre-wrap; display:block; margin-top:15px }
 :focus-visible { outline:3px solid var(--green); outline-offset:2px }
 .row:focus-visible { outline-offset:-4px }
 [hidden] { display:none!important }
+#health { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin:16px 0 }
+#health button { display:grid; text-align:left; gap:4px; padding:16px; border-radius:14px; font-size:14px }
+#health strong { font-size:28px; line-height:1.1; font-variant-numeric:tabular-nums }
+#health [aria-pressed=true] { border-color:var(--green); box-shadow:inset 0 0 0 1px var(--green) }
+#health button:hover { border-color:var(--green) }
+#health [data-group="attention"] strong { color:var(--red) }
+#health [data-group="up"] strong { color:var(--green) }
+#guide { padding:14px 18px; border-left:4px solid var(--green); background:var(--card); color:var(--text) }
+#search { flex:1 1 200px }
+#match { font-size:14px }
+#list:empty { display:none }
+@media(max-width:650px) {
+  #health { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #health button { padding:12px }
+  .row { padding:14px; gap:8px }
+  #list .row > div { flex-basis:100% }
+  .tools { gap:8px }
+  #expiry { min-width:0; overflow-wrap:anywhere }
+}
 </style>
 </head>
 <body>
@@ -85,6 +104,20 @@ output { white-space:pre-wrap; display:block; margin-top:15px }
   <div class="srOnly" id="changes" role="status"></div>
   <div id="content" hidden>
     <time id="updated"></time>
+    <div id="filters" hidden>
+      <div id="health" role="group" aria-label="Filter by latest service state">
+        <button data-group="all" aria-pressed="true">All services<strong>0</strong></button>
+        <button data-group="up" aria-pressed="false">Up<strong>0</strong></button>
+        <button data-group="attention" aria-pressed="false">Needs attention<strong>0</strong></button>
+        <button data-group="other" aria-pressed="false">Waiting or paused<strong>0</strong></button>
+      </div>
+      <div class="tools">
+        <input id="search" type="search" placeholder="Find a service" aria-label="Find a service by name">
+        <button id="clearFilters">Show all</button>
+        <small id="match" role="status"></small>
+      </div>
+    </div>
+    <p id="guide" hidden></p>
     <details id="addPanel" hidden>
       <summary>Add monitor</summary>
       <form id="create">
@@ -171,6 +204,7 @@ function renderService(service) {
   row.className = "row";
   row.tabIndex = 0;
   row.dataset.monitor = service.id;
+  if (!pub) row.dataset.group = groupFor(service.state);
   const label = add(row, "div", "");
   add(label, "strong", service.name);
   if (service.last_report) {
@@ -257,6 +291,58 @@ function renderWindow(window, name) {
   };
 }
 
+const filters = [...document.querySelectorAll("#health button")];
+function groupFor(state) {
+  if (state === "Up") return "up";
+  if (["Waiting","Maintenance","Disabled"].includes(state)) return "other";
+  return "attention";
+}
+
+function filterServices() {
+  const selected = filters.find(button => button.getAttribute("aria-pressed") === "true");
+  const group = selected.dataset.group;
+  const query = $("search").value.trim().toLowerCase();
+  let count = 0;
+  for (const row of $("list").children) {
+    const name = row.querySelector("strong").textContent.toLowerCase();
+    row.hidden = (group !== "all" && row.dataset.group !== group) || !name.includes(query);
+    if (!row.hidden) count++;
+  }
+  announce("match",count ? count+" of "+$("list").childElementCount+" shown" : "No matches. Try Show all.");
+}
+
+for (const button of filters) {
+  button.onclick = () => {
+    filters.forEach(item => item.setAttribute("aria-pressed",item === button));
+    filterServices();
+  };
+}
+$("search").oninput = filterServices;
+$("clearFilters").onclick = () => {
+  $("search").value = "";
+  filters[0].click();
+};
+
+function updateOverview(rows) {
+  $("filters").hidden = !rows.length;
+  for (const button of filters) {
+    const group = button.dataset.group;
+    const count = group === "all" ? rows.length : rows.filter(s => groupFor(s.state) === group).length;
+    button.querySelector("strong").textContent = count;
+  }
+  if (rows.length) filterServices();
+  let tip = "";
+  if (!rows.length) {
+    tip = canEdit ? "Add your first monitor below. Choose a URL approved by your worker, then wait for its first check."
+                  : "No monitors yet. An editor can add the first service.";
+  } else if (rows.some(s => !s.last_report && ["Waiting","Stale"].includes(s.state))) {
+    tip = "Waiting for a first result? Check that the worker is running and its policy includes the exact URL. "
+        + "For push monitors, check the sender. This view refreshes every 15 seconds.";
+  }
+  $("guide").textContent = tip;
+  $("guide").hidden = !tip;
+}
+
 function render(data) {
   const rows = data.services;
   const names = new Map(rows.map(s => [s.id,s.name]));
@@ -272,6 +358,7 @@ function render(data) {
   const focus = document.activeElement.dataset;
   for (const id of ["list","history","windows"]) $(id).replaceChildren();
   rows.forEach(renderService);
+  if (!pub) updateOverview(rows);
   if (canEdit && choices !== JSON.stringify([...names])) {
     const previous = $("monitor").value;
     $("monitor").replaceChildren();
@@ -300,6 +387,13 @@ function lock(message) {
   canEdit = false;
   choices = "";
   previousStates.clear();
+  $("search").value = "";
+  filters.forEach((button,i) => {
+    button.setAttribute("aria-pressed", i === 0);
+    button.querySelector("strong").textContent = "0";
+  });
+  $("match").textContent = $("guide").textContent = "";
+  $("guide").hidden = $("filters").hidden = true;
   for (const id of ["list","history","windows","answer","expiry","monitor","updated","windowResult","error","changes"]) {
     $(id).replaceChildren();
   }
@@ -394,6 +488,7 @@ $("create").onsubmit = async event => {
     })});
     if (current !== generation) return;
     $("create").reset();
+    $("clearFilters").click();
     await refresh();
   } catch (error) {
     if (current === generation) announce("error",error.message);

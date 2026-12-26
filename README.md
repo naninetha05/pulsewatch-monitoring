@@ -4,7 +4,7 @@
 
 [![Stars](https://img.shields.io/github/stars/naninetha05/pulsewatch-monitoring?style=flat-square)](https://github.com/naninetha05/pulsewatch-monitoring/stargazers) [![Forks](https://img.shields.io/github/forks/naninetha05/pulsewatch-monitoring?style=flat-square)](https://github.com/naninetha05/pulsewatch-monitoring/forks) [![Stable release](https://img.shields.io/github/v/release/naninetha05/pulsewatch-monitoring?style=flat-square)](https://github.com/naninetha05/pulsewatch-monitoring/releases/latest) [![Contributors](https://img.shields.io/github/contributors/naninetha05/pulsewatch-monitoring?style=flat-square)](https://github.com/naninetha05/pulsewatch-monitoring/graphs/contributors) [![Coverage gate](https://img.shields.io/badge/CI_coverage_gate-90%25-086555?style=flat-square)](https://github.com/naninetha05/pulsewatch-monitoring/actions/workflows/ci.yml)
 
-[Project tour](https://naninetha05.github.io/pulsewatch-monitoring/start/) · [Watch the 30-second walkthrough](https://naninetha05.github.io/pulsewatch-monitoring/pulsewatch.mp4)
+[First check with Docker](#first-check-with-docker) · [Project tour](https://naninetha05.github.io/pulsewatch-monitoring/start/) · [Watch the 30-second walkthrough](https://naninetha05.github.io/pulsewatch-monitoring/pulsewatch.mp4)
 
 **[Try the live demo](https://naninetha05.github.io/pulsewatch-monitoring/)** · [Public status preview](https://naninetha05.github.io/pulsewatch-monitoring/#status) · [First issues](https://github.com/naninetha05/pulsewatch-monitoring/labels/good%20first%20issue) · [Discussions](https://github.com/naninetha05/pulsewatch-monitoring/discussions) · [Roadmap](ROADMAP.md)
 
@@ -25,6 +25,30 @@ on one machine or share PostgreSQL across workers.
 ![Running dashboard with synthetic local monitors](docs/live-dashboard.png)
 
 [Browser simulation screenshot](docs/dashboard.png) · [Sample public status page](https://naninetha05.github.io/pulsewatch-monitoring/#status)
+
+## First check with Docker
+
+For a fresh local trial, install Docker with Compose v2 supporting `up --wait` and Python 3.12 or 3.13.
+Start Docker and use a clean shell with port 8000 available. No Python packages are needed on the host.
+
+```sh
+git clone https://github.com/naninetha05/pulsewatch-monitoring.git
+cd pulsewatch-monitoring
+python quickstart.py
+```
+
+On Windows you can use `py quickstart.py`. On Linux or macOS use `python3 quickstart.py` if needed.
+The helper creates a private `.env`, a separate Compose project, local image and PostgreSQL volume.
+It starts the API and worker, allows only the bundled internal API health target and waits for a real HTTP 200.
+Open [your dashboard](http://127.0.0.1:8000/) and paste only the value of `PULSEWATCH_API_KEY` from
+`.env` into the sign-in form. Look for **Local API** under **Up**. It runs every 30 seconds.
+
+Keep `.env` private and back it up with your database. Stop with `docker compose stop` and resume with
+`docker compose up -d`. The helper refuses existing configurations. If startup fails after creating
+`.env`, check Docker and port 8000, then use `docker compose up --build -d --wait`. If **Local API**
+is missing, add it using `http://api:8000/health` and a 30-second interval. For your own targets
+copy the bundled policy to `policy.json`, set `PULSEWATCH_POLICY_FILE=./policy.json` in `.env`,
+follow the [operations guide](OPERATIONS.md) and recreate the worker with `docker compose up -d --force-recreate worker`.
 
 ## Start locally
 
