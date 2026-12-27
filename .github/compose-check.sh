@@ -1,5 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Run the new-user path in its own disposable checkout on the Actions runner.
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  trial=$(mktemp -d)
+  git archive HEAD | tar -x -C "$trial"
+  (
+    cd "$trial"
+    python3 quickstart.py
+    if python3 quickstart.py; then echo "Unexpected second initialization"; exit 1; fi
+    docker compose down
+  )
+fi
 export POSTGRES_PASSWORD=ci-ephemeral PULSEWATCH_API_KEY=ci-ephemeral PULSEWATCH_POLICY_FILE=./deploy/ci.json
 PULSEWATCH_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '/+' '_-')
 export PULSEWATCH_ENCRYPTION_KEY

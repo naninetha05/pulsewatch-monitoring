@@ -1,5 +1,5 @@
 x-service: &service
-  image: pulsewatch:review
+  image: ${PULSEWATCH_IMAGE:-pulsewatch:review}
   read_only: true
   tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777"]
   security_opt: ["no-new-privileges:true"]
