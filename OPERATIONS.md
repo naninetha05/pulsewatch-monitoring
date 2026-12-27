@@ -151,6 +151,48 @@ the worker in staging. A stopped worker cannot send its own alert.
 Three intervals without a sample trigger a warning on the next stale scan.
 Exclude targets without periodic data or set a matching check interval.
 
+## Rehearse an incident locally
+
+Use an **isolated, disposable instance with notification delivery disabled**.
+Follow the [local setup](README.md#start-locally) in a fresh checkout with a new SQLite database
+and a private local `.env`. Start only the API on `127.0.0.1:8000`. Leave the
+worker stopped, configure no channels and keep the default thresholds.
+Skip `demo.py` so the timeline starts empty.
+
+In a second terminal, use the same virtual environment and repository root.
+This submits three synthetic samples directly to a new monitor. It makes no
+probe requests to the target.
+
+```sh
+python - <<'PY'
+from uuid import uuid4
+
+import httpx
+
+from app.config import settings
+
+name = f"Checkout drill {uuid4().hex[:6]}"
+with httpx.Client(
+    base_url="http://127.0.0.1:8000/api/v1/",
+    headers={"X-API-Key": settings.api_key},
+    trust_env=False,
+) as api:
+    monitor = api.post("monitors", json={"name": name, "target_url": "https://example.org"})
+    mid = monitor.raise_for_status().json()["id"]
+    print(name)
+    for code in (503, 503, 200):
+        api.post(
+            f"monitors/{mid}/metrics", json={"status_code": code, "latency_ms": 25}
+        ).raise_for_status()
+PY
+```
+
+The first 503 counts as one failure. The second opens a critical incident.
+The 200 at 25 ms closes it. Sign in to the [local dashboard](http://127.0.0.1:8000/),
+select **Refresh** and find the printed monitor name in **Incident timeline**.
+Expect `critical closed` above `critical opened`, with no open incident for
+that monitor. Stop the API when you are done.
+
 ## Incidents and notification channels
 
 PULSEWATCH_CONFIRMATIONS defaults to 2 consecutive unhealthy samples at any
@@ -217,7 +259,7 @@ Review suggestions independently. No external AI calls occur by default.
 Provision PostgreSQL first and stop older writers before upgrading.
 Pre-create a Secret named pulsewatch with PULSEWATCH_DATABASE_URL,
 PULSEWATCH_API_KEY and PULSEWATCH_ENCRYPTION_KEY. Build the reviewed image and
-supply the exact digest via IMAGE. The chart targets v2.2.0. Until that image is published, explicitly supply a locally built image accessible to the cluster.
+supply the exact digest via IMAGE. The chart targets v2.3.0. Until that image is published, explicitly supply a locally built image accessible to the cluster.
 The pre-install and pre-upgrade Job uses the same Secret and image.
 
 ```sh
@@ -249,6 +291,26 @@ PULSEWATCH_ALERT_RULES='{"Checkout":{"confirmations":2,"retry_seconds":15,"episo
 
 - Failure and recovery counts accept 1–10. Unset counts inherit global settings. Global ratio rules still apply independently and require at least two healthy samples to recover.
 - After the first down result, the scheduler advances the next check to 10–20 seconds if shorter than the normal interval. Subsequent failures resume normal scheduling. This applies to active checks after any internal probe retries. Use zero internal retries to record each attempt separately.
+### Preview a recurring outage rule
+
+In the dashboard, open **Preview a recurring outage rule** with edit access. Enter the exact monitor name, the number of separate outages and the rolling window in seconds. For three outages in one hour the preview shows:
+
+```json
+{"Checkout":{"episodes":3,"window_seconds":3600}}
+```
+
+Merge the fields into the existing monitor entry in `PULSEWATCH_ALERT_RULES`. Keep other entries and settings. Restart the API and workers with identical values. The preview runs locally and never reads or changes the deployed rules.
+
+A healthy recorded retry resets the consecutive failure streak. It **does not erase earlier outages**. For example, 503s at 09:05, 09:22 and 09:48 with healthy samples in between qualify. Three consecutive 503s count as one outage, although a separate consecutive or ratio rule can already have opened an incident.
+
+A recurring opening notification includes the matching start times, oldest first. For thresholds above ten it shows the latest ten starts. The example below uses UTC.
+
+```text
+Recurring http failure (503): 3 outages in 3600s. Starts (UTC): 2026-12-01 09:05:00, 2026-12-01 09:22:00, 2026-12-01 09:48:00
+```
+
+An existing open incident does not trigger another opening notification. Group-only matches do not imply separate outages on one monitor.
+
 - Episodes (2–100) count down transitions after an up sample or at the beginning of history. A continuous outage counts once. The rolling window defaults to 3600 seconds (10–86400). Match by probe kind and status code, including code 0 for connection failures. Retain raw samples for the full window.
 - A matching down sample on another enabled URL in the same group within the receiving rule's window can open an incident on the receiving monitor immediately. Only group related services. Maintenance samples are excluded. Check history remains available via GET /api/v1/monitors/{id}/metrics even without an alert.
 

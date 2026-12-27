@@ -74,18 +74,21 @@ def record(db: Session, monitor: Monitor, metric: Metric) -> Metric:
     return metric
 
 
-def pattern(db: Session, monitor: Monitor, metric: Metric, rule: AlertRule) -> bool:
+def pattern(db: Session, monitor: Monitor, metric: Metric, rule: AlertRule) -> str | None:
     """Match down events by probe type and status. Count each outage once."""
     if not (rule.group or rule.episodes):
-        return False
+        return None
     cutoff = metric.recorded_at - timedelta(seconds=rule.window_seconds)
-    same = select(Metric.id).where(
+    same = select(Metric.recorded_at).where(
         Metric.recorded_at >= cutoff,
+        Metric.recorded_at <= metric.recorded_at,
         Metric.maintenance.is_(False),
         Metric.up.is_(False),
         Metric.check_kind == metric.check_kind,
         Metric.status_code == metric.status_code,
     )
+    failure = f"{metric.check_kind} failure ({metric.status_code})"
+    correlated = False
     if rule.group:
         # Serialize group reads until commit, including simultaneous first failures.
         if db.get_bind().dialect.name == "postgresql":
@@ -94,8 +97,7 @@ def pattern(db: Session, monitor: Monitor, metric: Metric, rule: AlertRule) -> b
         peer = same.join(Monitor).where(
             Monitor.name.in_(peers), Monitor.enabled.is_(True), Monitor.target_url != monitor.target_url
         )
-        if db.scalar(peer.limit(1)) is not None:
-            return True
+        correlated = db.scalar(peer.limit(1)) is not None
     if rule.episodes:
         from sqlalchemy.orm import aliased
 
@@ -107,9 +109,22 @@ def pattern(db: Session, monitor: Monitor, metric: Metric, rule: AlertRule) -> b
             .limit(1)
             .scalar_subquery()
         )
-        starts = same.where(Metric.monitor_id == monitor.id, previous_up.is_not(False)).limit(rule.episodes)
-        return len(db.scalars(starts).all()) >= rule.episodes
-    return False
+        starts = (
+            same.where(Metric.monitor_id == monitor.id, previous_up.is_not(False))
+            .order_by(Metric.recorded_at.desc(), Metric.id.desc())
+            .limit(rule.episodes)
+        )
+        times = db.scalars(starts).all()
+        if len(times) == rule.episodes:
+            # SQLite returns naive UTC. Bound the timeline to fit the 500-character incident field.
+            recent = reversed(times[:10])
+            timeline = ", ".join(
+                t.replace(tzinfo=t.tzinfo or timezone.utc).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+                for t in recent
+            )
+            label = "Latest 10 starts" if len(times) > 10 else "Starts"
+            return f"Recurring {failure}: {rule.episodes} outages in {rule.window_seconds}s. {label} (UTC): {timeline}"
+    return f"Correlated {failure} within {rule.window_seconds}s" if correlated else None
 
 
 def evaluate(db: Session, monitor: Monitor, metric: Metric):
@@ -143,11 +158,12 @@ def evaluate(db: Session, monitor: Monitor, metric: Metric):
         and len(rows) >= window
         and sum(bool(x) for x in levels[:window]) >= settings.failure_threshold
     )
+    if not metric.up and (rule.episodes or (rule.group and not consecutive and not ratio)):
+        match = pattern(db, monitor, metric, rule)
+        if match:
+            change(db, monitor, "critical", match)
+            return
     if not consecutive and not ratio:
-        if not metric.up and pattern(db, monitor, metric, rule):
-            change(
-                db, monitor, "critical", f"Recurring or correlated {metric.check_kind} failure ({metric.status_code})"
-            )
         return
     recent = levels[: streak if consecutive else window]
     worst = "critical" if "critical" in recent else "warning"

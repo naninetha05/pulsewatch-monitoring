@@ -74,6 +74,13 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.set_viewport_size({"width": width, "height": 850})
                 assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
             page.fill("#search", "catalog")
+            page.click("#rulePanel summary")
+            page.fill("#ruleName", "Checkout")
+            page.fill("#episodes", "4")
+            page.fill("#windowSeconds", "900")
+            assert page.inner_text("#ruleJson") == '{"Checkout":{"episodes":4,"window_seconds":900}}'
+            page.fill("#episodes", "1")
+            assert "Checkout" not in page.inner_text("#ruleJson")
             page.click("#theme")
             page.click("#logout")
             assert not page.inner_text("#list")
