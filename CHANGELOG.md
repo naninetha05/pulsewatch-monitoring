@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.0 · Docker quickstart, dashboard filters and alert simulator
 
 - Set up a fresh Docker trial and verify a scheduled HTTP check with `python quickstart.py`.
 - Filter the signed-in dashboard by service health and get setup guidance before the first sample.
