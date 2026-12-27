@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Preview HTTP failure, retry and recovery rules in the browser and copy a single monitor’s JSON configuration. The simulator uses synthetic checks and never changes a running instance.
+
 ## 2.3.0 · Recurring outage alerts
 
 - Preview an outage threshold and its rolling window together on the dashboard. Copy the generated JSON into your existing configuration. The preview does not change live settings.
