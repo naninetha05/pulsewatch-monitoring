@@ -259,7 +259,7 @@ Review suggestions independently. No external AI calls occur by default.
 Provision PostgreSQL first and stop older writers before upgrading.
 Pre-create a Secret named pulsewatch with PULSEWATCH_DATABASE_URL,
 PULSEWATCH_API_KEY and PULSEWATCH_ENCRYPTION_KEY. Build the reviewed image and
-supply the exact digest via IMAGE. The chart targets v2.3.0. Until that image is published, explicitly supply a locally built image accessible to the cluster.
+supply the exact digest via IMAGE. The chart targets v2.4.0. Until that image is published, explicitly supply a locally built image accessible to the cluster.
 The pre-install and pre-upgrade Job uses the same Secret and image.
 
 ```sh

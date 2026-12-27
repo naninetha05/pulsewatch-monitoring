@@ -102,9 +102,10 @@ Compose uses its own PostgreSQL volume. Preserve existing passwords on upgrade.
 | Helm | Migration Job, API and worker pods | PostgreSQL, image digest, credentials and optional policy Secret |
 | Render Blueprint | Paid web service, worker and shared PostgreSQL | Encryption key, policy JSON and a verified database migration plan |
 
-PulseWatch v2.3.0 adds a [recurring outage rule preview](OPERATIONS.md#community-alert-rules) and UTC timestamps in recurring alerts.
+PulseWatch v2.4.0 adds a [Docker quickstart](#first-check-with-docker), dashboard search and health filters, and a [browser alert simulator](https://naninetha05.github.io/pulsewatch-monitoring/alerts.html).
+The dashboard also includes a [recurring outage rule preview](OPERATIONS.md#community-alert-rules) and UTC timestamps in recurring alerts.
 For example, three separate 503s in one hour can trigger an alert even if every retry succeeds. The notification lists when each outage began.
-Use matching API and worker versions. Image tag: `ghcr.io/naninetha05/pulsewatch-monitoring:v2.3.0`.
+Use matching API and worker versions. Image tag: `ghcr.io/naninetha05/pulsewatch-monitoring:v2.4.0`.
 Read the [upgrade and deployment guide](OPERATIONS.md) before switching versions.
 
 ## Feature matrix
