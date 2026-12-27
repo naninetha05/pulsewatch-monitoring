@@ -1,8 +1,10 @@
 # Changelog
-## First-run improvements (unreleased)
+
+## Unreleased
 
 - Set up a fresh Docker trial and verify a scheduled HTTP check with `python quickstart.py`.
 - Filter the signed-in dashboard by service health and get setup guidance before the first sample.
+- Preview HTTP failure, retry and recovery rules in the browser and copy a single monitor’s JSON configuration. The simulator uses synthetic checks and never changes a running instance.
 
 ## 2.3.0 · Recurring outage alerts
 

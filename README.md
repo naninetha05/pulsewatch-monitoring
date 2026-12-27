@@ -8,6 +8,8 @@
 
 **[Try the live demo](https://naninetha05.github.io/pulsewatch-monitoring/)** · [Public status preview](https://naninetha05.github.io/pulsewatch-monitoring/#status) · [First issues](https://github.com/naninetha05/pulsewatch-monitoring/labels/good%20first%20issue) · [Discussions](https://github.com/naninetha05/pulsewatch-monitoring/discussions) · [Roadmap](ROADMAP.md)
 
+**[Try the alert simulator](https://naninetha05.github.io/pulsewatch-monitoring/alerts.html)** to see whether one failed checkout, a sustained outage or three brief failures would open an incident. Adjust the retry delay and copy the rule for your own installation.
+
 Choose a service, simulate an outage and restore it. The interactive preview runs
 entirely in your browser with synthetic data and resets when you reload.
 It never probes real websites or sends notifications.
