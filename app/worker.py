@@ -22,15 +22,14 @@ from sqlalchemy.engine import CursorResult
 
 from app.config import settings
 from app.database import SessionLocal, engine, require_schema
-from app.incidents import mark_stale, retention_rules
+from app.incidents import ingest, mark_stale, retention_rules
 from app.models import Lease, Maintenance, Metric, Monitor, WorkerState, utcnow
 from app.notify import ChannelQueue, dispatch
 from app.probes import Policy, run
-from app.routers.monitors import ingest_metric
 from app.schemas import MetricIn
 
 log = logging.getLogger("pulsewatch.worker")
-VERSION = "2.4.0"
+VERSION = "2.5.0"
 
 
 def approved_url(value: str) -> str:
@@ -121,12 +120,14 @@ def _perform_claimed(m: Monitor, policy: Policy | None, key: str, token: str) ->
             or not current.enabled
             or current.created_at != m.created_at
             or current.target_url != m.target_url
+            or current.probe_kind != m.probe_kind
             or db.scalar(
                 select(Maintenance.id).where(
                     Maintenance.monitor_id == m.id, Maintenance.start <= now, Maintenance.end > now
                 )
             )
         ):
+            db.execute(delete(Lease).where(Lease.key == key, Lease.token == token))
             db.commit()
             return 0
         if sample is None:
@@ -140,7 +141,15 @@ def _perform_claimed(m: Monitor, policy: Policy | None, key: str, token: str) ->
                 or current.created_at
             )
             seconds = age(last)
-            if seconds < current.interval_seconds * 2:
+            deadline = current.interval_seconds + (
+                current.grace_seconds if current.grace_seconds is not None else current.interval_seconds
+            )
+            if seconds < deadline:
+                db.execute(
+                    update(Lease)
+                    .where(Lease.key == key, Lease.token == token)
+                    .values(until=now + min(current.interval_seconds, deadline - seconds))
+                )
                 db.commit()
                 return 0
             sample = MetricIn(
@@ -166,32 +175,88 @@ def _perform_claimed(m: Monitor, policy: Policy | None, key: str, token: str) ->
                         .where(Lease.key == key, Lease.token == token)
                         .values(until=now + rule.retry_seconds)
                     )
-        ingest_metric(m.id, sample, db)
+        ingest(db, current, sample)
         return 1
 
 
-def due(approved: set[str]) -> list[Monitor]:
-    with SessionLocal() as db:
-        return list(
-            db.scalars(
-                select(Monitor)
-                .outerjoin(Lease, Lease.key == "monitor:" + Monitor.id.cast(Lease.key.type))
-                .where(
-                    Monitor.enabled.is_(True),
-                    Monitor.target_url.in_(approved),
-                    (Lease.until.is_(None)) | (Lease.until <= time.time()),
-                )
-                .order_by(Lease.until.asc().nulls_first(), Monitor.id)
-            )
+def eligible(approved: set[str], now: float):
+    active = select(Maintenance.id).where(
+        Maintenance.monitor_id == Monitor.id, Maintenance.start <= now, Maintenance.end > now
+    )
+    return (
+        select(Monitor)
+        .outerjoin(Lease, Lease.key == "monitor:" + Monitor.id.cast(Lease.key.type))
+        .where(
+            Monitor.enabled.is_(True),
+            Monitor.target_url.in_(approved),
+            ~active.exists(),
+            Lease.until.is_(None) | (Lease.until <= now),
         )
+    )
 
 
-def cleanup(preview: bool = False) -> dict[str, int]:
+def due(approved: set[str], limit: int | None = None, busy: tuple[int, ...] = ()) -> list[Monitor]:
+    with SessionLocal() as db:
+        stmt = eligible(approved, time.time()).order_by(Lease.until.asc().nulls_first(), Monitor.id)
+        if busy:
+            stmt = stmt.where(Monitor.id.not_in(busy))
+        return list(db.scalars(stmt.limit(limit)))
+
+
+def selected(m: Monitor, policies: dict[str, Policy]) -> Policy | None:
+    base = policies.get(m.target_url)
+    if not m.probe_kind or m.probe_kind == (base.kind if base else "http"):
+        return base
+    if base and m.probe_kind in base.alternates:
+        return base.alternates[m.probe_kind]
+    raise ValueError("Unapproved check type")
+
+
+def inventory(approved: set[str], policies: dict[str, Policy]) -> float:
+    now = time.time()
+    with SessionLocal.begin() as db:
+        allowed = []
+        for m in db.scalars(select(Monitor).order_by(Monitor.id)):
+            try:
+                selected(m, policies)
+                ok = m.target_url in approved
+            except ValueError:
+                ok = False
+            if m.approval != ok:
+                m.approval = ok
+            if ok:
+                allowed.append(m.id)
+        if not allowed:
+            return 0
+        first = db.execute(
+            eligible(approved, now)
+            .where(Monitor.id.in_(allowed))
+            .with_only_columns(Monitor.created_at, Lease.until)
+            .order_by(Lease.until.asc().nulls_first(), Monitor.created_at)
+            .limit(1)
+        ).first()
+        return max(0, now - first[1] if first[1] is not None else age(first[0])) if first else 0
+
+
+def scheduled(m: Monitor, policies: dict[str, Policy], stop: threading.Event) -> int:
+    try:
+        policy = selected(m, policies)
+    except ValueError:
+        claim(f"monitor:{m.id}", 15)
+        return 0
+    return perform(m, policy, stop)
+
+
+def retention_cutoff():
+    return (utcnow() - timedelta(days=settings.retention_days)).replace(minute=0, second=0, microsecond=0)
+
+
+def cleanup(preview: bool = False, cutoff: datetime | None = None) -> dict[str, int]:
     from sqlalchemy import func
 
     from app.models import bump_status
 
-    cutoff = (utcnow() - timedelta(days=settings.retention_days)).replace(minute=0, second=0, microsecond=0)
+    cutoff = cutoff or retention_cutoff()
     with SessionLocal() as db:
         counts = {}
         for model, condition in retention_rules(cutoff):
@@ -199,21 +264,44 @@ def cleanup(preview: bool = False) -> dict[str, int]:
                 counts[model.__tablename__] = db.scalar(select(func.count()).select_from(model).where(condition)) or 0
             else:
                 db.execute(delete(model).where(condition))
-        if not preview:
+        expired = (WorkerState.id != "archive") & (
+            WorkerState.last_seen < min(cutoff.timestamp(), time.time() - settings.worker_timeout)
+        )
+        if preview:
+            counts["worker_states"] = db.scalar(select(func.count()).select_from(WorkerState).where(expired)) or 0
+        else:
+            # Fold retired counters into one non-live row, atomically with removal.
+            retired = db.scalars(delete(WorkerState).where(expired).returning(WorkerState.delivery_failures))
+            total = sum(retired)
+            if total:
+                insert = sqlite_insert if engine.dialect.name == "sqlite" else postgresql_insert
+                db.execute(
+                    insert(WorkerState)
+                    .values(id="archive", version=VERSION, last_seen=0, delivery_failures=total)
+                    .on_conflict_do_update(
+                        index_elements=[WorkerState.id],
+                        set_={"delivery_failures": WorkerState.delivery_failures + total},
+                    )
+                )
             bump_status(db)
             db.commit()
         return counts
 
 
-def heartbeat(worker_id: str, failures: int = 0) -> None:
+def heartbeat(worker_id: str, failures: int = 0, lag: float = 0) -> None:
     insert = sqlite_insert if engine.dialect.name == "sqlite" else postgresql_insert
     now = time.time()
     stmt = (
         insert(WorkerState)
-        .values(id=worker_id, last_seen=now, version=VERSION, delivery_failures=failures)
+        .values(id=worker_id, last_seen=now, version=VERSION, lag_seconds=lag, delivery_failures=failures)
         .on_conflict_do_update(
             index_elements=[WorkerState.id],
-            set_={"last_seen": now, "version": VERSION, "delivery_failures": WorkerState.delivery_failures + failures},
+            set_={
+                "lag_seconds": lag,
+                "last_seen": now,
+                "version": VERSION,
+                "delivery_failures": WorkerState.delivery_failures + failures,
+            },
         )
     )
     with SessionLocal.begin() as db:
@@ -246,11 +334,23 @@ def _finish(job: Future[int], kind: str, ident: int | str) -> int:
         return 1 if kind == "dispatch" else 0
 
 
+def watchdog(url: str):
+    from app.http_pool import http_client
+
+    try:
+        with http_client().stream("GET", url, timeout=4) as response:
+            response.raise_for_status()
+    except Exception:
+        log.warning("Watchdog ping failed")
+
+
 def serve(policies: dict[str, Policy], approved: set[str], once: bool, stop: threading.Event) -> None:
     worker_id = f"{socket.gethostname()}:{os.getpid()}"
     jobs: dict[int, Future[int]] = {}
     delivery: Future[int] | None = None
-    next_stale = next_cleanup = 0.0
+    next_stale = next_cleanup = next_state = next_delivery = next_ping = 0.0
+    wake = threading.Event()
+    lag = 0.0
     failed = 0
     with (
         ThreadPoolExecutor(settings.concurrency) as pool,
@@ -264,8 +364,17 @@ def serve(policies: dict[str, Policy], approved: set[str], once: bool, stop: thr
                     if delivery and delivery.done():
                         failed += _finish(delivery, "dispatch", worker_id)
                         delivery = None
-                    heartbeat(worker_id, failed)
-                    failed = 0
+                    wake.clear()
+                    tick = time.monotonic()
+                    if tick >= next_state or failed:
+                        if tick >= next_state:
+                            lag = inventory(approved, policies)
+                            next_state = tick + min(5, settings.worker_timeout / 2)
+                        heartbeat(worker_id, failed, lag)
+                        failed = 0
+                        if settings.watchdog_url and tick >= next_ping and lag < settings.worker_timeout:
+                            next_ping = tick + 30
+                            sender.submit(watchdog, settings.watchdog_url)
                     if time.monotonic() >= next_cleanup:
                         next_cleanup = time.monotonic() + 60
                         if claim("cleanup", 86400):
@@ -276,26 +385,31 @@ def serve(policies: dict[str, Policy], approved: set[str], once: bool, stop: thr
                             mark_stale()
                     if once:
                         # Synchronous CLI use should report job failures to the caller.
-                        list(pool.map(lambda m: perform(m, policies.get(m.target_url), stop), due(approved)))
+                        list(pool.map(lambda m: scheduled(m, policies, stop), due(approved)))
                         heartbeat(worker_id, dispatch(stop.is_set))
                         return
-                    if delivery is None:
+                    if delivery is None and tick >= next_delivery:
+                        next_delivery = tick + 0.5
                         delivery = sender.submit(dispatch, stop.is_set, queue)
                     for ident, future in list(jobs.items()):
                         if future.done():
                             del jobs[ident]
                             _finish(future, "probe", ident)
-                    for m in due(approved):
+                    free = settings.concurrency - len(jobs)
+                    for m in due(approved, free, tuple(jobs)) if free else ():
                         if len(jobs) >= settings.concurrency or stop.is_set():
                             break
                         if m.id not in jobs:
-                            jobs[m.id] = pool.submit(perform, m, policies.get(m.target_url), stop)
+                            jobs[m.id] = pool.submit(scheduled, m, policies, stop)
+                            jobs[m.id].add_done_callback(lambda _: wake.set())
                 except Exception as exc:
                     if once:
                         raise
                     log.error("worker=%s scheduler_error=%s", worker_id, type(exc).__name__)
                     time.sleep(5)
-                time.sleep(1)
+                if jobs:
+                    wake.wait(0.5)
+                time.sleep(0 if jobs else 0.25)
         finally:
             # Running jobs finish inside the executor context. Interrupted jobs
             # release their token only, so a second worker cannot lose ownership.
@@ -316,7 +430,8 @@ def main() -> None:
         import json
 
         require_schema()
-        print(json.dumps(cleanup(preview=True), sort_keys=True))
+        cutoff = retention_cutoff()
+        print(json.dumps(dict(cleanup(preview=True, cutoff=cutoff), cutoff_utc=cutoff.isoformat()), sort_keys=True))
         return
     if args.healthcheck:
         require_schema()

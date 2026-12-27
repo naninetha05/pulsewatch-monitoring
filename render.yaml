@@ -12,6 +12,10 @@ services:
     envVars:
       - key: PULSEWATCH_ENCRYPTION_KEY
         sync: false
+      - key: PULSEWATCH_METRICS_TOKEN
+        generateValue: true
+      - key: FORWARDED_ALLOW_IPS
+        sync: false
       - key: PORT
         value: "8000"
       - key: PULSEWATCH_API_KEY

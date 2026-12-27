@@ -1,0 +1,16 @@
+version: 1
+settings:
+  retention_days: 100
+  confirmations: 2
+  recovery_confirmations: 2
+policy:
+  http://127.0.0.1:8000/health:
+    timeout: 4
+    alternates:
+      tcp:
+        kind: tcp
+monitors:
+  - name: Local API
+    target_url: http://127.0.0.1:8000/health
+    interval_seconds: 60
+channels: []

@@ -1,5 +1,27 @@
 # Operating PulseWatch 2
 
+## Version 2.5.0 checklist
+
+1. Preserve your database, encryption key, policy, channels and environment. Stop writers and verify an independent restore. Use a migration rehearsal before cutover. Run `python -m alembic upgrade head` followed by `python -m alembic check`. Revision `trust_07` adds nullable fields and indexes. Existing monitors keep the worker policy and default thresholds. Do not mix worker and API versions.
+2. Configure a random `PULSEWATCH_METRICS_TOKEN` of at least 24 characters on the API and send it as a Bearer token in Prometheus. Without a dedicated token, only the bootstrap X-API-Key works. Unauthenticated scrapes now return 401. Keep the endpoint private. The Render blueprint generates the token. Supply only the actual trusted proxy IPs or CIDRs as FORWARDED_ALLOW_IPS. Verify that two clients retain distinct rate limits.
+3. Compose requires at least 24 characters for a configured bootstrap key. After creating and testing a permanent admin, remove the bootstrap key and recreate the API. Without a bootstrap key the Compose API checks for a current admin at startup. Keep a recovery path. The operator can set a new bootstrap key and restart the API.
+4. Review the quiet-hour defaults below. Probe timeouts now cover all internal retries together. For scheduled probes, keep all workers on identical policies. Test one outage and one recovery with disposable receivers before relying on paging. Validate /ready, a recent worker heartbeat, overdue age and a real delivery separately.
+5. Roll back with the matching old application, configuration and **restored backup**. Downgrading drops new settings. Never reset an existing volume for an upgrade.
+
+### Optional versioned setup
+
+On a fresh Python installation copy [the example](deploy/example.yaml) to a private `pulsewatch.yaml`. Set PULSEWATCH_CONFIG to its absolute path for the migration, API and worker. Keep credentials in the environment. Environment values take precedence over YAML. The trusted manifest can authorize outbound traffic.
+
+```sh
+python -m app.setup validate pulsewatch.yaml
+python -m alembic upgrade head
+python -m app.setup apply pulsewatch.yaml
+```
+
+Apply provisions monitors and encrypted channels once on an empty installation. Configure the encryption key before adding channels. Start the API and the worker as usual. The CLI policy file takes precedence over the manifest. Use the regular API and notification command for later edits.
+
+After the tag is published, [deploy/compose.yaml](deploy/compose.yaml) is the image-only option. Save it in a fresh directory with a private .env containing POSTGRES_PASSWORD, PULSEWATCH_API_KEY, PULSEWATCH_ENCRYPTION_KEY and PULSEWATCH_POLICY_JSON. Run `docker compose -f compose.yaml up -d --wait`. The repository root Compose file continues to build from source and mounts PULSEWATCH_POLICY_FILE. The edge tag follows main. Only stable tag builds update latest.
+
 ## SQLite backup and restore
 
 SQLite uses write-ahead logging. Copying only the live .db file can omit committed
@@ -57,7 +79,7 @@ seed once. Enroll the seed in an authenticator and test access before removing
 the bootstrap key from the environment. POST /api/v1/session with X-API-Key and X-OTP to
 exchange one code for a session. Send Authorization with the Bearer token and
 DELETE /api/v1/session to sign out. PULSEWATCH_SESSION_MINUTES defaults to 30.
-The browser keeps the session in memory. PATCH /api/v1/admin/users/{id} changes
+Dashboard sign-ins for issued accounts over HTTPS use a Secure, HttpOnly, SameSite=Strict cookie. Cookie requests require the dashboard header and same-origin checks. Lock revokes the session. Bootstrap and local HTTP credentials stay in memory. PATCH /api/v1/admin/users/{id} changes
 role or expires_at (Unix seconds, null removes expiry). POST the same path with
 /rotate appended to issue a replacement key and invalidate sessions.
 Use a separate account for automated clients. List accounts with GET on
@@ -80,23 +102,22 @@ The public endpoint revalidates an ETag and checks the committed database
 revision before using cached results. Time-only transitions still follow the TTL.
 
 Run `python -m app.worker --preview-retention` to count eligible rows without
-deleting data or starting a worker. Counts may change before the next cleanup.
+deleting data or starting a worker. cutoff_utc is the whole-hour sample boundary. Audit and session expiry have independent rules. Counts may change before the next cleanup.
 Upgrade shared_05 restores the delivery due index and enforces both references.
 Orphaned deliveries retain their old IDs in original_monitor or original_channel
 and are excluded from retries. Removing a channel clears its live reference.
-Rehearse both historical tags with `python verify_upgrades.py` after fetching tags.
+Rehearse all six historical tags with `python verify_upgrades.py` after fetching tags.
 The database matrix runs these checks in fresh databases on PostgreSQL 16 too.
 The 3.13 PostgreSQL job benchmarks one million samples and a 300k-row deletion.
-[PostgreSQL 16 baseline](https://github.com/naninetha05/pulsewatch-monitoring/actions/runs/51780838843/job/160079680265)
-at d305548 (50 monitors, 20 warm requests each) measured 2095 ms and 2089 ms
-median for 7-day and 30-day dashboards, 4.2 ms for cached public status and
-0.182 seconds for deletion. These numbers are runner-specific. Revision latest_06
+Run `python benchmark.py` in a disposable environment to measure dashboard latency.
+Run `python schedule_benchmark.py` for 200 ten-second monitors against loopback.
+Timing varies with the database, network and machine. Revision latest_06
 replaces the single monitor index with (monitor_id, id) for descending sample
 lookups. Allow extra disk space and a maintenance window for index creation.
 The CI image job uses an isolated TLS receiver and the lint job tests local
 STARTTLS with PW_TEST_SMTP=1. Neither requires production provider credentials.
 
-The dashboard shell, docs, /health, /ready and aggregate /metrics are public. The metrics endpoint includes failed authentication counts, channel IDs and delivery error classes. Restrict it to the monitoring network at the ingress.
+The dashboard shell, docs, /health and /ready are public. /metrics requires authentication. The metrics endpoint includes failed authentication counts, channel IDs and delivery error classes. Restrict it to the monitoring network at the ingress.
 
 ## Worker policies
 
@@ -126,9 +147,25 @@ the chain and checks expiry. Domain checks use an explicit RDAP endpoint or
 the selected HTTPS registry. RDAP needs a valid expiration event. A heartbeat expects successful external samples
 at /api/v1/monitors/{id}/metrics, for example
 `{"status_code":200,"latency_ms":10}`. After two intervals without success
-the worker emits failures. HTTP keyword matching scans up to 1 MiB of raw
-identity content. Use POST only for safe repeatable operations. Each attempt
-has an operation timeout, not an overall deadline. Do not configure multiple
+the worker emits failures by default. Use grace_seconds to override the extra interval.
+The interval can range from 10 to 2678400 seconds and grace from 0 to 2678400 seconds.
+For a daily cron job select heartbeat, use 86400 and allow a suitable grace period.
+An admin can rotate a key via POST /api/v1/monitors/{id}/heartbeat-token.
+Send that token as X-Heartbeat-Token to POST /api/v1/monitors/{id}/ping on success.
+It cannot read or manage the monitor. Keep the token out of URLs. A changed URL or type invalidates the token.
+A second missed sample can take another full interval, so consider a per-monitor confirmations rule of 1.
+
+For two checks on the same URL configure a policy such as
+`{"kind":"http","alternates":{"tls":{"kind":"tls","days":21}}}`.
+Select the matching probe_kind on each monitor. Only the operator can approve types.
+Set slow_ms on the monitor to override the global latency threshold. The approval indicator reflects the last worker inventory.
+Host ICMP requires an installed ping executable with permission to send echo requests. The stock container does not install it.
+
+HTTP keyword matching scans up to 1 MiB each of encoded and decoded data, including gzip and deflate.
+Use `"json_equals":{"ready":true}` to require top-level scalar values in a complete JSON object below that limit.
+For GET only, `"redirects":["https://example.org/health"]` allows exact destinations with at most five hops.
+Headers and cookies are discarded on redirected requests. HTTPS downgrade is blocked.
+Use POST only for safe repeatable operations. Each probe shares one total network deadline across retries. Do not configure multiple
 monitors for the same URL if POST calls have side effects.
 
 Workers use PULSEWATCH_CONCURRENCY threads (default 8) and database claims.
@@ -141,6 +178,8 @@ PULSEWATCH_AUDIT_RETENTION_DAYS independently (default 100). Metric ingestion
 does not create management audit rows. /alerts and /events support limit and offset.
 
 ## Detecting a stopped worker
+
+Inspect pulsewatch_oldest_overdue_seconds as well as heartbeat freshness. Workers can ping an optional external HTTPS dead-man service through PULSEWATCH_WATCHDOG_URL every 30 seconds while scheduling lag is below worker_timeout. Configure the external service to notify on missing pings. The API can independently send PULSEWATCH_WORKER_ALERT_URL an HTTPS webhook when all worker heartbeats are stale, at most once per five minutes across replicas. This direct warning needs a working API, network and database. Use an outside observer for a whole-host failure.
 
 Run `python -m app.worker --healthcheck` in the worker container. Set
 PULSEWATCH_REQUIRE_WORKER=true for /ready to require a recent worker. Compose
@@ -222,15 +261,16 @@ are retained. Drain pending work before removing a destination. Set min_severity
 critical to suppress warnings. SMTP supports implicit TLS or starttls=true with port 587.
 `python -m app.notify --test` sends a real message to every configured destination,
 including during quiet hours. Inspect GET /api/v1/admin/deliveries?failed=true.
-PULSEWATCH_DELIVERY_MAX_ATTEMPTS defaults to 5. Failed rows remain for inspection until the configured retention period expires. Up to eight destinations run concurrently per worker. Jobs for one destination run sequentially within each worker.
+PULSEWATCH_DELIVERY_MAX_ATTEMPTS defaults to 50. Retry uses jittered backoff for up to 24 hours from first failure, with HTTP Retry-After guidance. A shorter configured attempt cap can stop retries earlier. Failed rows remain for inspection until the configured retention period expires. Up to eight destinations run concurrently per worker. Jobs for one destination run sequentially within each worker.
 Migration reliability_04 uses sent_at=0 as an unknown historical delivery time
 for legacy reminders of active incidents. A pending escalation-only channel is
 suppressed on recovery. For legacy channels with both escalation and repeat enabled,
 v2 cannot distinguish a queued escalation from a sent repeat. Those channels
 receive recovery to avoid missing a resolution.
 The database stores encrypted settings. Secure or remove the plaintext file.
-Email uses SMTP over TLS. Webhooks receive a JSON text field. Quiet hours are
-integer UTC hours with exclusive end. Equal hours disable quiet time.
+Email uses SMTP over TLS. Webhooks receive a JSON text field. Delivery is at least once. A crash after acceptance and before database commit can cause a retry. Generic webhooks carry a stable Idempotency-Key per delivery attempt sequence. Receivers must deduplicate it. Other providers may still see duplicates.
+
+quiet_start and quiet_end are hours. Add quiet_start_minute and quiet_end_minute for minute precision and quiet_timezone for an IANA zone such as Asia/Kolkata. UTC is the default. Start is inclusive, end exclusive. Equal times disable quiet time. Critical notifications bypass the window by default. Set critical_bypass to false to defer them. A deferred incident that recovers queues a summary. Escalation-only routes can still suppress short incidents. Changes of severity retain the incident ID and emit escalated or downgraded events.
 Escalation channels receive delayed notices and recovery after successful delivery. Recovery cancels
 queued reminders and undelivered opening notices. Delivery failures retry
 with backoff up to one hour. Duplicates are possible during transport failures.
@@ -259,7 +299,7 @@ Review suggestions independently. No external AI calls occur by default.
 Provision PostgreSQL first and stop older writers before upgrading.
 Pre-create a Secret named pulsewatch with PULSEWATCH_DATABASE_URL,
 PULSEWATCH_API_KEY and PULSEWATCH_ENCRYPTION_KEY. Build the reviewed image and
-supply the exact digest via IMAGE. The chart targets v2.4.0. Until that image is published, explicitly supply a locally built image accessible to the cluster.
+supply the exact digest via IMAGE. The chart targets v2.5.0. Until that image is published, explicitly supply a locally built image accessible to the cluster.
 The pre-install and pre-upgrade Job uses the same Secret and image.
 
 ```sh

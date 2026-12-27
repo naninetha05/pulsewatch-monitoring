@@ -11,20 +11,27 @@ def as_utc(date: datetime) -> datetime:
 Timestamp = Annotated[datetime, AfterValidator(as_utc)]
 
 
-class MonitorCreate(BaseModel):
+class MonitorOptions(BaseModel):
+    probe_kind: Literal["http", "tcp", "dns", "tls", "domain", "heartbeat", "icmp"] | None = None
+    slow_ms: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    grace_seconds: int | None = Field(default=None, ge=0, le=2678400)
+
+
+class MonitorCreate(MonitorOptions):
     name: str = Field(min_length=1, max_length=120)
     target_url: HttpUrl
-    interval_seconds: int = Field(default=60, ge=10, le=3600)
+    interval_seconds: int = Field(default=60, ge=10, le=2678400)
     enabled: bool = True
 
 
-class MonitorUpdate(BaseModel):
+class MonitorUpdate(MonitorOptions):
     target_url: HttpUrl | None = None
-    interval_seconds: int | None = Field(default=None, ge=10, le=3600)
+    interval_seconds: int | None = Field(default=None, ge=10, le=2678400)
     enabled: bool | None = None
 
 
-class MonitorOut(BaseModel):
+class MonitorOut(MonitorOptions):
+    approval: bool | None = None
     model_config = ConfigDict(from_attributes=True)
     id: int
     name: str

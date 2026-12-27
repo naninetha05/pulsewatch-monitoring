@@ -148,6 +148,18 @@ def _bootstrap(key: str) -> bool:
     return bool(settings.api_key and secrets.compare_digest(key.encode(), settings.api_key.encode()))
 
 
+def browser_token(request: Request) -> str:
+    # Never authenticate a simple cross-origin form or a navigation by cookie.
+    if (
+        request.url.scheme == "https"
+        and request.headers.get("X-PulseWatch") == "dashboard"
+        and request.headers.get("sec-fetch-site", "same-origin") == "same-origin"
+        and request.headers.get("origin", str(request.base_url).rstrip("/")) == str(request.base_url).rstrip("/")
+    ):
+        return request.cookies.get("__Host-pulsewatch", "")
+    return ""
+
+
 def require_api_key(
     request: Request,
     x_api_key: str | None = Header(None),
@@ -156,6 +168,8 @@ def require_api_key(
     db: Session = Depends(get_db),
 ) -> str:
     key = x_api_key or ""
+    if not key and not authorization and (cookie := browser_token(request)):
+        authorization = "Bearer " + cookie
     claimed_otp = False
     if authorization is not None:
         account, _ = _bearer(request, authorization, db)
@@ -171,17 +185,16 @@ def require_api_key(
 
     _limit("key:" + bucket, settings.rate_limit, db)
     write = request.method not in {"GET", "HEAD"}
-    path = request.url.path
-    admin = path.startswith(("/api/v1/admin", "/api/v1/ai"))
-    if (admin and role != "admin") or (write and role == "viewer"):
+    endpoint = request.scope["endpoint"]
+    if write and role == "viewer":
         raise HTTPException(403, "Insufficient role")
     # Metric rows already record check activity. Avoid a second table write
     # and commit for each externally submitted sample.
-    if write and not (request.method == "POST" and path.endswith("/metrics")):
+    if write and not getattr(endpoint, "records_sample", False):
         db.add(Audit(actor=name, action=request.method + " " + request.url.path[:240]))
     # Mutations persist their audit row and OTP claim in the same transaction.
     # Reads and the optional assistant have no database commit of their own.
-    if (claimed_otp and not write) or path.endswith("/api/v1/ai"):
+    if (claimed_otp and not write) or (getattr(endpoint, "read_only_post", False) and role == "admin"):
         db.commit()
     return role
 
@@ -279,7 +292,21 @@ def login(
     db.add(LoginSession(id=digest(token), account_id=account.id, expires_at=expires))
     db.add(Audit(actor=account.name, action="POST /api/v1/session"))
     db.commit()
+    if request.url.scheme == "https" and request.headers.get("X-PulseWatch") == "dashboard":
+        response.set_cookie(
+            "__Host-pulsewatch", token, secure=True, httponly=True, samesite="strict", max_age=int(expires - now)
+        )
+        return SessionToken(access_token=None, expires_at=expires, role=cast(Role, account.role))
     return SessionToken(access_token=token, expires_at=expires, role=cast(Role, account.role))
+
+
+@router.get("/session")
+def resume(request: Request, db: Session = Depends(get_db)) -> SessionToken:
+    token = browser_token(request)
+    if not token:
+        raise HTTPException(401, "Sign in required")
+    account, session = _bearer(request, "Bearer " + token, db)
+    return SessionToken(access_token=None, expires_at=session.expires_at, role=cast(Role, account.role))
 
 
 @router.delete("/session", status_code=204)
@@ -288,11 +315,13 @@ def logout(
     authorization: str | None = Header(None),
     db: Session = Depends(get_db),
 ) -> Response:
-    account, session = _bearer(request, authorization or "", db)
+    account, session = _bearer(request, authorization or "Bearer " + browser_token(request), db)
     db.delete(session)
     db.add(Audit(actor=account.name, action="DELETE /api/v1/session"))
     db.commit()
-    return Response(status_code=204)
+    response = Response(status_code=204)
+    response.delete_cookie("__Host-pulsewatch", secure=True, httponly=True, samesite="strict")
+    return response
 
 
 def _account(db: Session, account_id: int) -> Account:

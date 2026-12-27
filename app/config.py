@@ -14,7 +14,9 @@ class AlertRule(BaseModel):
 
 class Settings(BaseSettings):
     alert_rules: dict[str, AlertRule] = Field(default_factory=dict)
-    model_config = SettingsConfigDict(env_prefix="PULSEWATCH_", env_file=".env", env_ignore_empty=True, extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="PULSEWATCH_", env_file=".env", env_ignore_empty=True, extra="ignore", hide_input_in_errors=True
+    )
     database_url: str = "sqlite:///./pulsewatch.db"
 
     @field_validator("database_url")
@@ -24,6 +26,7 @@ class Settings(BaseSettings):
             return "postgresql+psycopg://" + url.split("://", 1)[1]
         return url
 
+    min_key_length: int = Field(default=0, ge=0)
     api_key: str | None = None
     encryption_key: str | None = None
     alert_latency_ms: float = Field(default=1000, gt=0, allow_inf_nan=False)
@@ -31,6 +34,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def check_window(self):
+        if self.api_key and len(self.api_key) < self.min_key_length:
+            raise ValueError("Bootstrap credential too short")
         if self.failure_threshold > self.failure_window:
             raise ValueError("failure_threshold must be <= failure_window")
         return self
@@ -49,14 +54,64 @@ class Settings(BaseSettings):
     brand: str = "PulseWatch"
     public_ids: list[int] = []
     ai_url: str | None = None
+    metrics_token: str | None = Field(default=None, min_length=24)
+    worker_alert_url: str | None = None
+    watchdog_url: str | None = None
+
+    @field_validator("ai_url", "watchdog_url", "worker_alert_url")
+    @classmethod
+    def https_only(cls, url: str | None) -> str | None:
+        from urllib.parse import urlsplit
+
+        if url is not None:
+            parsed = urlsplit(url)
+            if (
+                not url.lower().startswith("https://")
+                or not parsed.hostname
+                or parsed.username is not None
+                or "#" in url
+                or "\\" in url
+                or any(c.isspace() for c in url)
+                or parsed.port == 0
+            ):
+                raise ValueError("Use HTTPS without credentials or fragments")
+        return url
+
     ai_model: str = "local"
     ai_token: str | None = None
     rate_limit: int = Field(default=120, ge=1)
 
-    delivery_max_attempts: int = Field(default=5, ge=1, le=50)
+    delivery_max_attempts: int = Field(default=50, ge=1, le=50)
     public_rate_limit: int = Field(default=60, ge=1)
     failed_auth_limit: int = Field(default=20, ge=1)
     session_minutes: int = Field(default=30, ge=1, le=60)
 
 
-settings = Settings()
+def load():
+    import json
+    import os
+
+    path = os.getenv("PULSEWATCH_CONFIG")
+    if not path:
+        return Settings()
+    try:
+        from pathlib import Path
+
+        import yaml  # type: ignore[import-untyped]
+
+        data = yaml.safe_load(Path(path).read_text(encoding="utf8"))
+        if data.pop("version") != 1 or set(data) - {"settings", "policy", "channels", "monitors"}:
+            raise ValueError()
+        values = data.get("settings", {})
+        if set(values) - Settings.model_fields.keys():
+            raise ValueError()
+        for name, value in values.items():
+            os.environ.setdefault("PULSEWATCH_" + name.upper(), value if isinstance(value, str) else json.dumps(value))
+        if "policy" in data:
+            os.environ.setdefault("PULSEWATCH_POLICY_JSON", json.dumps(data["policy"]))
+        return Settings()
+    except Exception:
+        raise ValueError("Invalid PULSEWATCH_CONFIG") from None
+
+
+settings = load()

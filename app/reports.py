@@ -54,6 +54,13 @@ class Report(BaseModel):
 
 
 class Chart(Report):
+    coverage: float
+    approval: bool | None
+    configured_kind: str | None
+    incident_id: int | None
+    decision: str | None
+    enabled: bool
+    failed_points: list[int]
     series: list[float]
     check_kind: str | None
     reason: str | None
@@ -68,6 +75,7 @@ class PublicStatus(BaseModel):
 
 
 class Dashboard(PublicStatus):
+    assistant_enabled: bool
     services: list[Chart]  # type: ignore[assignment]
 
 
@@ -148,7 +156,18 @@ def report_data(db, days, public=False, detail=False):
             )
         )
         if detail:
+            monitor = row["monitor"]
+            from datetime import timezone
+
+            created = monitor.created_at.replace(tzinfo=monitor.created_at.tzinfo or timezone.utc).timestamp()
+            expected = max(1, min(days * 86400, time.time() - created) / monitor.interval_seconds)
             result[-1].update(
+                coverage=round(min(100, 100 * data["samples"] / expected), 1),
+                configured_kind=monitor.probe_kind,
+                approval=monitor.approval,
+                incident_id=row["incident"],
+                enabled=monitor.enabled,
+                decision=monitor.decision if row["state"] not in ("Disabled", "Maintenance") else None,
                 check_kind=latest.check_kind if latest else None,
                 reason=latest.reason if latest else None,
                 status_code=latest.status_code if latest else None,
@@ -290,15 +309,19 @@ def ask(payload: Question, db: Session = Depends(get_db)):
     return {"answer": answer}
 
 
+ask.read_only_post = True  # type: ignore[attr-defined]
+
+
 @private.get("/dashboard", response_model=Dashboard)
 def dashboard(days: Days = "7", db: Session = Depends(get_db)):
     rows = report_data(db, int(days), detail=True)
     charts = series(db, int(days))
     for row in rows:
-        row["series"] = charts.get(row["id"], [])
+        row["series"], row["failed_points"] = charts.get(row["id"], ([], []))
     return {
         "brand": settings.brand,
         "services": rows,
+        "assistant_enabled": bool(settings.ai_url),
         "events": events(db, 200),
         "maintenance": db.scalars(select(Maintenance).where(Maintenance.end > time.time())).all(),
     }

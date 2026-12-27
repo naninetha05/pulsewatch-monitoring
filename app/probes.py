@@ -15,7 +15,7 @@ import dns.resolver
 import httpx
 from pydantic import BaseModel, Field, model_validator
 
-from app.http_pool import http_client
+from app.http_pool import addresses, deadline, http_client, remaining
 from app.schemas import MetricIn
 
 
@@ -30,11 +30,12 @@ def _status_range(value: int | str) -> tuple[int, int]:
 
 
 class Policy(BaseModel):
-    kind: Literal["http", "tcp", "dns", "tls", "domain", "heartbeat"] = "http"
+    kind: Literal["http", "tcp", "dns", "tls", "domain", "heartbeat", "icmp"] = "http"
     method: Literal["GET", "POST"] = "GET"
     body: str | None = None
     headers: dict[str, str] = {}
     keyword: str = ""
+    json_equals: dict[str, str | int | float | bool | None] = {}
     timeout: float = Field(default=5, gt=0, le=15)
     retries: int = Field(default=0, ge=0, le=2)
     days: int = Field(default=14, ge=0)
@@ -43,9 +44,25 @@ class Policy(BaseModel):
     record_type: Literal["A", "AAAA"] = "A"
     expected_answer: str | None = None
     bootstrap: bool = False
+    alternates: dict[str, "Policy"] = {}
+    redirects: list[str] = Field(default_factory=list, max_length=5)
 
     @model_validator(mode="after")
     def validate_values(self) -> "Policy":
+        if any(v.kind != k or v.alternates for k, v in self.alternates.items()):
+            raise ValueError("Alternate approvals must match the probe kind")
+        for url in self.redirects:
+            from pydantic import HttpUrl
+
+            parsed = HttpUrl(url)
+            if (
+                parsed.username is not None
+                or parsed.password is not None
+                or parsed.fragment is not None
+                or self.method != "GET"
+                or self.body
+            ):
+                raise ValueError("Redirects require approved GET targets without credentials")
         if self.expected is not None and self.accepted is not None:
             raise ValueError("Choose either expected or accepted")
         for item in self.accepted or []:
@@ -86,7 +103,7 @@ def _rdap_data(url: str, timeout: float) -> dict:
     """Permit up to three redirects on the same HTTPS origin only."""
     origin = _origin(url)
     for _ in range(4):
-        response = httpx.get(url, timeout=timeout, follow_redirects=False, trust_env=False)
+        response = http_client().get(url, timeout=timeout, follow_redirects=False)
         if response.status_code in (301, 302, 303, 307, 308):
             target = urljoin(url, response.headers["location"])
             if _origin(target) != origin:
@@ -122,28 +139,72 @@ def _registry_url(host: str, timeout: float) -> str:
 
 
 def _http(url: str, policy: Policy) -> ProbeResult:
-    client = http_client()
-    with client.stream(
-        policy.method,
-        url,
-        timeout=policy.timeout,
-        headers={"Accept-Encoding": "identity", **policy.headers},
-        content=policy.body,
-    ) as response:
-        status = response.status_code
-        if not 100 <= status <= 599:
-            return ProbeResult("down", f"Invalid HTTP status {status}")
-        if not policy.accepts(status):
-            return ProbeResult("down", f"Unexpected HTTP {status}", status)
-        if policy.keyword:
-            content = bytearray()
-            for chunk in response.iter_raw(chunk_size=8192):
-                content.extend(chunk)
-                if len(content) >= 1048576:
-                    break
-            if policy.keyword.encode() not in content:
-                return ProbeResult("down", "Required keyword missing from response", status)
-        return ProbeResult("up", f"HTTP {status}", status)
+    import zlib
+
+    limit = 1048576
+    for hop in range(6):
+        headers = {"Accept-Encoding": "identity"}
+        if not hop:
+            headers.update(policy.headers)
+        with http_client().stream(
+            policy.method, url, timeout=policy.timeout, headers=headers, content=policy.body
+        ) as response:
+            status = response.status_code
+            if not 100 <= status <= 599:
+                return ProbeResult("down", f"Invalid HTTP status {status}")
+            if status in (301, 302, 303, 307, 308) and policy.redirects:
+                target = str(httpx.URL(url).join(response.headers["location"]))
+                if (
+                    hop >= 5
+                    or target not in policy.redirects
+                    or (url.startswith("https:") and not target.startswith("https:"))
+                ):
+                    return ProbeResult("down", "Redirect blocked", status)
+                url = target
+                continue
+            if not policy.accepts(status):
+                return ProbeResult("down", f"Unexpected HTTP {status}", status)
+            if policy.keyword or policy.json_equals:
+                content = bytearray()
+                encoding = response.headers.get("content-encoding", "identity")
+                encoding = encoding.lower() if isinstance(encoding, str) else "identity"
+                if encoding not in ("gzip", "deflate", "identity"):
+                    return ProbeResult("down", "Unsupported response encoding", status)
+                decoder = zlib.decompressobj(31 if encoding == "gzip" else 15) if encoding != "identity" else None
+                raw = 0
+                for chunk in response.iter_raw(chunk_size=8192):
+                    chunk = chunk[: limit - raw]
+                    raw += len(chunk)
+                    content.extend(decoder.decompress(chunk, limit - len(content)) if decoder else chunk)
+                    if len(content) >= limit or raw >= limit:
+                        break
+                if policy.keyword.encode() not in content:
+                    return ProbeResult("down", "Required keyword missing from response", status)
+                if policy.json_equals:
+                    import json
+
+                    if raw >= limit or len(content) >= limit or (decoder and not decoder.eof):
+                        return ProbeResult("down", "JSON truncated or too large", status)
+                    try:
+                        value = json.loads(content)
+                    except ValueError:
+                        return ProbeResult("down", "Invalid JSON", status)
+                    for key, expected in policy.json_equals.items():
+                        if (
+                            not isinstance(value, dict)
+                            or key not in value
+                            or type(value[key]) is not type(expected)
+                            or value[key] != expected
+                        ):
+                            return ProbeResult("down", "JSON assertion failed", status)
+            return ProbeResult("up", f"HTTP {status}", status)
+    raise ValueError("Redirect limit exceeded")
+
+
+def _in_run():
+    from app.http_pool import _end
+
+    return bool(_end.get())
 
 
 def check(url: str, p: Policy) -> ProbeResult:
@@ -152,8 +213,29 @@ def check(url: str, p: Policy) -> ProbeResult:
     if not host:
         return ProbeResult("down", "Missing target host")
     port = target.port or (443 if target.scheme == "https" else 80)
+    if p.kind == "icmp":
+        import os
+        import subprocess
+        from pathlib import Path
+        from shutil import which
+
+        binary = which("ping")
+        if not binary or not Path(binary).is_absolute():
+            return ProbeResult("down", "Host ping utility unavailable")
+        address = str(ip_address(addresses(host, port, p.timeout)[0]))
+        args = ["-n", "1"] if os.name == "nt" else ["-n", "-c", "1"]
+        reply = subprocess.run(
+            [binary, *args, address],
+            timeout=remaining(p.timeout),
+            check=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        ok = reply.returncode == 0 and (os.name != "nt" or b"ttl=" in reply.stdout.lower() or ":" in address)
+        return ProbeResult("up" if ok else "down", "Echo reply" if ok else "No echo reply")
     if p.kind == "dns":
-        records = dns.resolver.resolve(host, p.record_type, lifetime=p.timeout)
+        records = dns.resolver.resolve(host, p.record_type, lifetime=remaining(p.timeout))
         if not records:
             return ProbeResult("down", f"DNS {p.record_type} returned no records")
         if p.expected_answer and not any(
@@ -162,7 +244,9 @@ def check(url: str, p: Policy) -> ProbeResult:
             return ProbeResult("down", f"DNS {p.record_type} expected address missing")
         return ProbeResult("up", f"DNS {p.record_type} resolved")
     if p.kind in ("tcp", "tls"):
-        with socket.create_connection((host, port), timeout=p.timeout) as sock:
+        address = addresses(host, port, p.timeout)[0] if _in_run() else host
+        with socket.create_connection((address, port), timeout=remaining(p.timeout)) as sock:
+            sock.settimeout(remaining(p.timeout))
             if p.kind == "tcp":
                 return ProbeResult("up", "TCP connection established")
             with ssl.create_default_context().wrap_socket(sock, server_hostname=host) as tls:
@@ -182,17 +266,21 @@ def check(url: str, p: Policy) -> ProbeResult:
 
 def run(url: str, p: Policy) -> MetricIn:
     """Return bounded metrics, preserving the distinction between attempt and total time."""
-    if p.kind == "http":
+    if p.kind in ("http", "domain"):
         http_client()
     start = time.monotonic()
     for _attempt in range(1, p.retries + 2):
         before = time.monotonic()
         try:
-            result = check(url, p)
+            with deadline(p.timeout - (before - start)):
+                result = check(url, p)
         except Exception as exc:
             # Never include the exception text: request URLs or headers may contain secrets.
             result = ProbeResult("down", f"{p.kind.upper()} check failed ({type(exc).__name__})")
         end = time.monotonic()
+        if end - start >= p.timeout:
+            result = ProbeResult("down", "Probe deadline exceeded")
+            break
         if result.outcome != "down":
             break
     return MetricIn(

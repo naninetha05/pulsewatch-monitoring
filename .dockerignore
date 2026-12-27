@@ -17,3 +17,5 @@ policy.json
 *.db-shm
 *.sqlite*
 *.db-journal
+
+pulsewatch.yaml

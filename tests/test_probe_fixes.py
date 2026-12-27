@@ -105,6 +105,7 @@ def test_dns_and_tcp(monkeypatch):
     assert run(URL, Policy(kind="dns")).outcome == "down"
     result = run(URL, Policy(kind="dns"))
     assert result.status_code == 0 and result.outcome == "down" and "sensitive" not in result.reason
+    monkeypatch.setattr(probes, "addresses",lambda *args:["127.0.0.1"])
     monkeypatch.setattr(probes.socket, "create_connection", MagicMock())
     result = run(URL, Policy(kind="tcp"))
     assert result.outcome == "up" and result.check_kind == "tcp" and result.status_code == 0
@@ -117,6 +118,7 @@ def test_expiry_warning_preserves_uptime(client, monkeypatch):
         "notAfter": expiry.strftime("%b %d %H:%M:%S %Y GMT")
     }
     with monkeypatch.context() as m:
+        m.setattr(probes,"addresses",lambda *args:["127.0.0.1"])
         m.setattr(probes.socket, "create_connection", MagicMock())
         m.setattr(probes.ssl, "create_default_context", lambda: mock_context)
         sample = run(URL, Policy(kind="tls"))
@@ -147,7 +149,7 @@ def test_iana_bootstrap_and_redirect_boundaries(monkeypatch):
             httpx.Response(301, headers={"location": "http://registry.example/"}),
         ]
     )
-    monkeypatch.setattr(httpx, "get", request)
+    monkeypatch.setattr(httpx.Client, "get", request)
     try:
         policy = Policy(kind="domain", bootstrap=True)
         result = run(URL, policy)
@@ -165,6 +167,6 @@ def test_iana_bootstrap_and_redirect_boundaries(monkeypatch):
 
 def test_explicit_domain_endpoint(monkeypatch):
     response = rdap_response({"events": [{"eventAction": "expiration", "eventDate": "2099-01-01T00:00:00Z"}]})
-    monkeypatch.setattr(httpx, "get", Mock(return_value=response))
+    monkeypatch.setattr(httpx.Client, "get", Mock(return_value=response))
     result = run(URL, Policy(kind="domain"))
     assert result.outcome == "up" and result.check_kind == "domain" and result.status_code == 0

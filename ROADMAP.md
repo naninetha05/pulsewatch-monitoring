@@ -1,28 +1,19 @@
 # PulseWatch roadmap
 
-This is a proposed direction for the next releases. Scope depends on feedback and contributor availability.
+[Release history](CHANGELOG.md) · [Contributor guide](CONTRIBUTING.md)
 
-## 2.1 · Reliability and safe upgrades (pending release)
+## 2.5.0 under review
 
-- Verify channel isolation, failure scheduling and recovery for upgraded incidents.
-- Validate database migrations, maintenance accounting and WAL-safe restore.
-- Require passing tests before tag-based image publication.
+The candidate combines scheduler fairness, bounded probes, alert recovery, scoped heartbeats, operator diagnostics and accessible chart controls. Review the migration and delivery changes in [Operations](OPERATIONS.md) before testing. No stable tag has been assigned to this build.
 
-## Contributor opportunities
+## Help validate the changes
 
-- [Document a working heartbeat sender](https://github.com/naninetha05/pulsewatch-monitoring/issues/17) so operators can verify their first scheduled job.
-- [Make live updates screen reader friendly](https://github.com/naninetha05/pulsewatch-monitoring/issues/18) while preserving announcements for failures and recovery.
-- [Test notification quiet hours](https://github.com/naninetha05/pulsewatch-monitoring/issues/19) across midnight and at boundary hours.
+- Verify [live announcements](https://github.com/naninetha05/pulsewatch-monitoring/issues/18) using an actual screen reader. Check that unchanged refreshes stay silent.
+- Extend [quiet-hour tests](https://github.com/naninetha05/pulsewatch-monitoring/issues/19) to DST transitions and repeated minutes.
+- Verify the [retention preview](https://github.com/naninetha05/pulsewatch-monitoring/issues/20) cutoff against a disposable database. The command now prints the boundary.
+- Try [chart navigation](https://github.com/naninetha05/pulsewatch-monitoring/issues/23) with a keyboard and touch device across all periods.
+- Run a fresh installation with five volunteers. Record time to first check, first verified alert and whether each person can explain an incident. Do not collect keys or private URLs.
 
-## 2.2 · Safer operations
+## Later decisions
 
-- [Preview retention cleanup](https://github.com/naninetha05/pulsewatch-monitoring/issues/20) before deleting old samples.
-- Explore opt-in provider integration tests using disposable channels.
-- Document measured worker throughput and resource use under load.
-
-## Exploring
-
-Multi-region checks and localized status pages need feedback from people operating PulseWatch. [Share your use case](https://github.com/naninetha05/pulsewatch-monitoring/discussions/categories/ideas) before starting a large change.
-
-[Find a first issue](https://github.com/naninetha05/pulsewatch-monitoring/labels/good%20first%20issue) · [Contribution guide](CONTRIBUTING.md)
-
+Consider cross-region checks and a versioned preview API after measuring load and collecting operator feedback. Keep compatibility fixtures and a rollback rehearsal for any breaking change.

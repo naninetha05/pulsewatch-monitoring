@@ -51,7 +51,7 @@ def series(db: Session, days: int):
 
     # Correlated, index-backed top 60 per monitor. One round trip on both supported engines.
     recent = (
-        select(Metric.latency_ms.label("value"))
+        select(Metric.latency_ms.label("value"), Metric.up.label("success"))
         .where(
             Metric.monitor_id == Monitor.id,
             Metric.maintenance.is_(False),
@@ -63,10 +63,19 @@ def series(db: Session, days: int):
         .subquery()
     )
     collect = func.json_group_array if db.get_bind().dialect.name == "sqlite" else func.json_agg
-    query = select(Monitor.id, select(collect(recent.c.value)).scalar_subquery())
+    query = select(
+        Monitor.id,
+        select(collect(recent.c.value)).scalar_subquery(),
+        select(collect(recent.c.success)).scalar_subquery(),
+    )
     result = {}
-    for mid, values in db.execute(query):
+    for mid, values, outcomes in db.execute(query):
         if isinstance(values, str):
             values = json.loads(values)
-        result[mid] = [round(v, 2) for v in reversed(values or [])]
+        if isinstance(outcomes, str):
+            outcomes = json.loads(outcomes)
+        result[mid] = (
+            [round(v, 2) for v in reversed(values or [])],
+            [i for i, ok in enumerate(reversed(outcomes or [])) if not ok],
+        )
     return result

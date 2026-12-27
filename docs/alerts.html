@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="logo.svg">
+<meta property="og:title" content="Would this trigger an alert? · PulseWatch">
+<meta property="og:description" content="Replay an outage and compare retry and recovery settings.">
+<meta property="og:image" content="https://naninetha05.github.io/pulsewatch-monitoring/banner.svg">
 <title>Would this trigger an alert? · PulseWatch</title>
 <meta name="description" content="Try three HTTP failure scenarios, tune retry and recovery rules and copy a PulseWatch monitor configuration. Runs locally in your browser.">
 <style>
@@ -49,7 +53,8 @@ textarea { width:100%; margin-top:12px; background:#f5f9f8; resize:vertical }
 .export { margin-top:20px }
 footer { padding:24px 0 }
 @media(max-width:740px) {
- .grid { grid-template-columns:1fr }
+ .grid { grid-template-columns:minmax(0,1fr) }
+ .grid section {display:contents}.result{grid-row:1;border-radius:16px}.grid ol{background:white;border-radius:16px}
  .pad,.result { padding:16px }
  ol { padding:4px 14px }
  li { grid-template-columns:46px 42px 1fr; gap:8px; font-size:14px }
@@ -61,7 +66,7 @@ footer { padding:24px 0 }
 <body>
 <header><nav><a class="brand" href="https://naninetha05.github.io/pulsewatch-monitoring/">
 <svg viewBox="0 0 64 64" width="36" height="36" aria-hidden="true"><rect width="64" height="64" rx="18" fill="#086555"/><circle cx="32" cy="32" r="21" fill="none" stroke="#66c5a4" stroke-width="3"/><path d="M7 33H21L28 17L36 46L43 28L47 33H57" fill="none" stroke="white" stroke-width="4" stroke-linejoin="round"/></svg>
-PulseWatch</a><a href="https://github.com/naninetha05/pulsewatch-monitoring#start-locally">Run locally ↗</a></nav></header>
+PulseWatch</a><a href="https://github.com/naninetha05/pulsewatch-monitoring#first-check-with-docker">Docker quickstart ↗</a><a href="https://github.com/naninetha05/pulsewatch-monitoring#start-locally">Manual Python setup ↗</a></nav></header>
 <main>
 <h1>Would this trigger an alert?</h1>
 <p>Try a checkout failure and see when an incident opens. This simulation sends no requests or notifications.</p>
@@ -81,7 +86,7 @@ PulseWatch</a><a href="https://github.com/naninetha05/pulsewatch-monitoring#star
 <label>Separate HTTP 503 outages<select id="episodes"><option value="3" selected>Alert on 3 in one hour</option><option value="0">Ignore recurrence</option></select></label>
 </form>
 <section aria-label="Simulated incident timeline">
-<div class="result" role="status" aria-atomic="true"><small>CHECKOUT API &nbsp; / &nbsp; SIMULATION</small><h2 id="headline"></h2><p id="reason"></p></div>
+<div class="result" role="status" aria-atomic="true"><small>CHECKOUT API &nbsp; / &nbsp; SIMULATION</small><h2 id="headline"></h2><p id="reason"></p><p>Fixed outcomes · 60s interval. Changing the retry delay moves the following checks.</p></div>
 <ol id="steps" aria-label="Elapsed time, HTTP code and decision"></ol>
 </section>
 </div>

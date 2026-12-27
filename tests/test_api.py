@@ -43,7 +43,8 @@ def test_metrics_and_alerts(client,monkeypatch):
     assert down.json()["up"] is False
     assert len(client.get(f"/api/v1/monitors/{mid}/metrics").json()) == 3
     severities = sorted(a["severity"] for a in client.get("/api/v1/alerts").json())
-    assert severities == ["critical", "warning"]
+    assert severities == ["critical"]
+    assert client.get("/api/v1/events").json()[0]["kind"]=="escalated"
     body = client.get("/metrics").text
     assert "pulsewatch_monitors_total 1" in body
     assert "pulsewatch_open_alerts 1" in body
@@ -79,7 +80,7 @@ def test_overview_and_recovery(client,monkeypatch):
         assert row["state"] == state
         assert row["latest"] == result.json()
         assert len(client.get("/api/v1/alerts?resolved=false").json()) == count
-    assert len(client.get("/api/v1/alerts?resolved=true").json()) == 2
+    assert len(client.get("/api/v1/alerts?resolved=true").json()) == 1
     assert "pulsewatch_open_alerts 0" in client.get("/metrics").text
 
 
