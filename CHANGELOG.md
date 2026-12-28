@@ -6,6 +6,7 @@
 - Keep one incident across severity changes. Support minute-level local quiet hours, recovery summaries, longer retry windows and stable webhook IDs. Critical notifications now bypass quiet time by default.
 - Select approved check types per monitor, tune latency thresholds and configure heartbeat tokens for jobs up to 31 days apart.
 - Prioritize incidents on the dashboard, retain read-only results on transient errors and enable keyboard navigation in the demo.
+- Choose light, dark or system appearance. During temporary refresh failures, screen readers can still read the last update and service results while editing stays disabled.
 - Authenticate metrics, enforce HTTPS assistant URLs, forward Compose settings and pin image builds. Read the [upgrade checklist](OPERATIONS.md#version-250-checklist) before deploying.
 
 ## 2.4.0 · Docker quickstart, dashboard filters and alert simulator

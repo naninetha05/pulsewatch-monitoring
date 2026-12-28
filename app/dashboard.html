@@ -82,6 +82,7 @@ output { overflow-wrap:anywhere; white-space:pre-wrap; display:block; margin-top
 #diagnostics {padding:15px;background:var(--card);border:1px solid var(--line);border-radius:12px}
 #diagnostics summary {margin:0}
 #token {overflow-wrap:anywhere}
+#content {min-width:0;margin:0;padding:0;border:0}
 #updated {font-variant-numeric:tabular-nums}
 #health button {border-top:3px solid var(--line)}
 #health [data-group="attention"] {border-top-color:var(--red)}
@@ -127,7 +128,11 @@ h1{margin:22px 0 4px;font-size:clamp(30px,4vw,40px)}
     <b id="brand">PulseWatch</b>
     <div class="tools">
       <a id="docs" href="/docs">API docs</a>
-      <button id="theme">Switch theme</button>
+      <select id="theme" aria-label="Color theme">
+        <option value="system">System theme</option>
+        <option value="light">Light theme</option>
+        <option value="dark">Dark theme</option>
+      </select>
     </div>
   </header>
   <div class="intro"><h1 id="title">Service overview</h1><small id="role"></small></div>
@@ -151,7 +156,7 @@ h1{margin:22px 0 4px;font-size:clamp(30px,4vw,40px)}
   <button id="retry" hidden>Retry</button>
   <p id="note" role="status">Enter your API key to start.</p>
   <div class="srOnly" id="changes" role="status"></div>
-  <div id="content" hidden>
+  <fieldset id="content" aria-label="Monitoring results" hidden>
     <time id="updated"></time>
     <div id="filters" hidden>
       <div id="health" role="group" aria-label="Filter by latest service state">
@@ -226,7 +231,7 @@ h1{margin:22px 0 4px;font-size:clamp(30px,4vw,40px)}
       </form>
       <output id="answer"></output>
     </div>
-  </div>
+  </fieldset>
 </main>
 <script>
 "use strict";
@@ -322,9 +327,21 @@ let choices = "";
 let previousStates = new Map();
 
 $("docs").hidden = $("login").hidden = pub;
-document.body.classList.toggle("dark", localStorage.theme ? localStorage.theme==="dark" : matchMedia("(prefers-color-scheme: dark)").matches);
-$("theme").onclick = () => {
-  localStorage.theme = document.body.classList.toggle("dark") ? "dark" : "light";
+const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+const theme = $("theme");
+try {
+  const saved = localStorage.getItem("theme");
+  if (saved === "light" || saved === "dark") theme.value = saved;
+} catch { /* Storage can be disabled in private windows. */ }
+function applyTheme() {
+  const dark = theme.value === "system" ? systemTheme.matches : theme.value === "dark";
+  document.body.classList.toggle("dark", dark);
+}
+applyTheme();
+systemTheme.addEventListener("change", applyTheme);
+theme.onchange = () => {
+  applyTheme();
+  try { localStorage.setItem("theme", theme.value); } catch { /* Session only. */ }
 };
 
 function add(parent, tag, text) {
@@ -557,7 +574,7 @@ function lock(message) {
   clearTimeout(expiryTimer);
   credentials=null; admin=false; snapshot="";
   $("retry").hidden=$("diagnostics").hidden=$("assistant").hidden=true;
-  $("content").inert=false;
+  $("content").disabled=false;
   for(const id of ["role","open","setup","deliveries","token"])$(id).replaceChildren();
   generation++;
   canEdit = false;
@@ -603,7 +620,7 @@ async function refresh() {
     const data = await (await request(path)).json();
     if (id !== refreshId || current !== generation) return;
     snapshot=path;
-    $("content").inert=false;
+    $("content").disabled=false;
     $("retry").hidden=true;
     render(data);
     diagnostics();
@@ -613,7 +630,7 @@ async function refresh() {
     $("retry").hidden=false;
     $("token").replaceChildren();
     if(!pub && credentials && snapshot===path){
-      $("content").inert=true;
+      $("content").disabled=true;
       announce("error","Showing last successful update. Read only until refresh succeeds.");
       return;
     }

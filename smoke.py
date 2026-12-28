@@ -44,11 +44,18 @@ with tempfile.TemporaryDirectory() as tmp:
     try:
         with httpx.Client(base_url=url, headers={"X-API-Key": "ci-browser"}, trust_env=False) as api:
             for _ in range(100):
+                if not thread.is_alive():
+                    raise RuntimeError("Dashboard server stopped during startup")
+                if not server.started:
+                    time.sleep(0.2)
+                    continue
                 try:
                     api.get("/ready").raise_for_status()
                     break
-                except httpx.ConnectError:
+                except (httpx.ConnectError, httpx.ConnectTimeout):
                     time.sleep(0.2)
+            else:
+                raise TimeoutError("Dashboard did not become ready")
             for name in ["Catalog", "Checkout API"]:
                 api.post(
                     "/api/v1/monitors", json={"name": name, "target_url": "https://example.org"}
@@ -98,8 +105,10 @@ with tempfile.TemporaryDirectory() as tmp:
             page.route("**/api/v1/dashboard?*", lambda route: route.fulfill(status=503, body="busy"))
             page.click("#refresh")
             page.wait_for_selector("#retry")
-            assert page.evaluate("document.getElementById('content').inert")
-            assert "Checkout API" in page.inner_text("#list")
+            assert page.get_by_role("button", name="Pause Catalog").is_disabled()
+            assert "Checkout API" in page.locator("#list").aria_snapshot()
+            assert "Updated" in page.locator("#content").aria_snapshot()
+            violations.extend(accessibility(page, "read-only snapshot") or [])
             page.unroute("**/api/v1/dashboard?*")
             page.click("#retry")
             page.wait_for_selector("#retry", state="hidden")
@@ -131,8 +140,18 @@ with tempfile.TemporaryDirectory() as tmp:
             if path := os.getenv("PW_SCREENSHOT"):
                 page.screenshot(path=path, full_page=True)
             violations.extend(accessibility(page, "admin") or [])
-            page.click("#theme")
+            page.select_option("#theme", "dark")
+            page.wait_for_selector("body.dark")
             violations.extend(accessibility(page, "dark") or [])
+            page.emulate_media(color_scheme="light")
+            assert page.locator("body.dark").count() == 1
+            page.select_option("#theme", "system")
+            page.wait_for_selector("body:not(.dark)")
+            page.emulate_media(color_scheme="dark")
+            page.wait_for_selector("body.dark")
+            page.select_option("#theme", "light")
+            page.wait_for_selector("body:not(.dark)")
+            page.emulate_media(color_scheme="light")
             page.click("#logout")
             assert not page.inner_text("#list")
             assert not page.input_value("#search")

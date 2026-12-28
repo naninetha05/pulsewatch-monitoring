@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock
 
@@ -349,6 +350,31 @@ def test_echo(monkeypatch):
     monkeypatch.setattr(subprocess, "run", command)
     assert run("http://127.0.0.1", Policy(kind="icmp")).outcome == "up"
     assert command.call_args.args[0][-1] == "127.0.0.1"
+
+
+@pytest.mark.parametrize("utc, deferred", [
+    ("2026-03-08T06:59:59Z", True),
+    ("2026-03-08T07:00:00Z", False),
+    ("2026-11-01T05:30:00Z", True),
+    ("2026-11-01T06:30:00Z", True),
+    ("2026-11-01T07:00:00Z", False),
+])
+def test_local_quiet_time_across_dst(monkeypatch, utc, deferred):
+    dest = notify.Destination(kind="webhook", url=URL, quiet_timezone="America/New_York",
+                              quiet_start=1, quiet_end=2)
+    now = datetime.fromisoformat(utc).timestamp()
+    clock = Mock()
+    clock.time.return_value = now
+    sent = Mock()
+    monkeypatch.setattr(notify, "time", clock)
+    monkeypatch.setattr(notify, "decode", lambda _: dest)
+    monkeypatch.setattr(notify, "send", sent)
+    item = m.Delivery(kind="opened", severity="warning", body="test")
+    notify._attempt(item, Mock(), Mock())
+    assert item.deferred is deferred
+    assert sent.call_count == int(not deferred)
+    if deferred:
+        assert item.due == now + 60 - now % 60
 
 
 def test_retry_hour_and_quiet_minutes(client, monkeypatch):
