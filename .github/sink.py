@@ -13,6 +13,8 @@ class Receiver(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         Path("/tmp/delivered").touch()
+        with Path("/tmp/received.jsonl").open("a") as output:
+            output.write(json.dumps(body) + "\n")
         self.send_response(204)
         self.end_headers()
 

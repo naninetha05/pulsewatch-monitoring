@@ -2,6 +2,8 @@
 
 import argparse
 import logging
+import random
+import secrets
 import smtplib
 import ssl
 import sys
@@ -10,18 +12,21 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timezone
 from email.message import EmailMessage
+from email.utils import parsedate_to_datetime
 from typing import Literal, cast
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, TypeAdapter, field_validator
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import SessionLocal, get_db
+from app.http_pool import deadline as network_deadline
 from app.http_pool import http_client
 from app.models import Alert, Channel, Delivery, Event, Monitor
 from app.security import cipher, require_admin
@@ -51,6 +56,21 @@ class Destination(BaseModel):
     min_severity: Literal["warning", "critical"] = "warning"
     quiet_start: int = Field(default=0, ge=0, le=23)
     quiet_end: int = Field(default=0, ge=0, le=23)
+    quiet_start_minute: int = Field(default=0, ge=0, le=59)
+    quiet_end_minute: int = Field(default=0, ge=0, le=59)
+    quiet_timezone: str = "UTC"
+    critical_bypass: bool = True
+    _delivery_key: str | None = PrivateAttr(default=None)
+
+    @field_validator("quiet_timezone")
+    @classmethod
+    def valid_zone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError("Unknown timezone") from exc
+        return value
+
     repeat_minutes: int = Field(default=0, ge=0)
     escalate_minutes: int = Field(default=0, ge=0)
 
@@ -90,6 +110,7 @@ class DeliveryStatus(BaseModel):
     attempts: int
     failed: bool
     finished: bool
+    deferred: bool | None
     last_error: str
 
 
@@ -147,7 +168,7 @@ def configure(data: str) -> None:
                 is not None
             ):
                 raise ChannelError("Cannot remove a channel with pending deliveries")
-            db.execute(update(Delivery).where(Delivery.channel==row.id).values(original_channel=row.id))
+            db.execute(update(Delivery).where(Delivery.channel == row.id).values(original_channel=row.id))
             db.delete(row)
         db.commit()
 
@@ -158,7 +179,7 @@ def _body(monitor: Monitor, kind: str, severity: str, incident_id: int | None, o
     when = datetime.fromtimestamp(opened_at, timezone.utc).isoformat(timespec="seconds")
     identity = f"Incident #{incident_id}" if incident_id is not None else f"Monitor #{monitor.id}"
     detail = f"{identity} · {host} · started {when}"
-    if kind == "closed":
+    if kind in {"closed", "summary"}:
         detail += f" · duration {max(0, int(time.time() - opened_at))}s"
     return f"{kind.title()} [{severity}] {monitor.name}\n{detail}\n{reason[:500]}"
 
@@ -173,25 +194,36 @@ def transition(
     opened_at = started.replace(tzinfo=started.tzinfo or timezone.utc).timestamp() if started else now
     legacy_reminders = set()
     suppressed = set()
-    if kind == "closed":
+    delivered: dict[int, str] = {}
+    summaries: dict[int, str] = {}
+    unclaimed = set()
+    if kind in {"closed", "escalated", "downgraded"}:
         prior = db.scalars(
             select(Delivery)
             .where(
                 Delivery.monitor_id == monitor.id,
-                Delivery.kind.in_(("opened", "reminder")),
+                Delivery.kind.in_(("opened", "reminder", "escalated", "downgraded", "filtered", "superseded")),
                 or_(Delivery.incident_id == incident_id, Delivery.incident_id.is_(None)),
             )
+            .order_by(Delivery.id)
             .with_for_update()
         )
         for pending in prior:
             if pending.sent_at == 0 and pending.incident_id is None:
                 legacy_reminders.add(pending.channel)
-            if pending.sent_at is None:
-                suppressed.add(pending.channel)
+            if pending.channel is not None:
+                if pending.sent_at is not None:
+                    delivered[pending.channel] = pending.severity
+                elif pending.kind != "superseded":
+                    suppressed.add(pending.channel)
+                    if not pending.delivery_key and not pending.finished:
+                        unclaimed.add(pending.channel)
+                    if pending.deferred or pending.retry_started:
+                        summaries[pending.channel] = pending.severity
             if not pending.finished and not pending.failed:
                 pending.finished = True
                 pending.due = now
-                pending.kind = "cancelled"
+                pending.kind = "cancelled" if kind == "closed" else "superseded"
     for channel in db.scalars(select(Channel)):
         if channel.id in legacy_reminders:
             try:
@@ -201,17 +233,42 @@ def transition(
             else:
                 if legacy.escalate_minutes and not legacy.repeat_minutes:
                     continue
-        if channel.id in suppressed:
-            continue
+        action = kind
+        level = severity
+        if kind == "closed":
+            if channel.id in delivered:
+                level = delivered[channel.id]
+            elif channel.id in suppressed:
+                if channel.id not in summaries:
+                    # Even a very short outage can recover before the first poll.
+                    try:
+                        route = decode(channel)
+                    except Exception:
+                        logger.warning("Unavailable channel %d at recovery", channel.id)
+                        continue
+                    if route.escalate_minutes or (route.min_severity == "critical" and severity == "warning"):
+                        continue
+                    if channel.id not in unclaimed:
+                        continue
+                    summaries[channel.id] = severity
+                action = "summary"
+                level = summaries[channel.id]
         db.add(
             Delivery(
                 monitor_id=monitor.id,
                 channel=channel.id,
-                kind=kind,
+                kind=action,
                 incident_id=incident_id,
-                severity=severity,
+                severity=level,
                 opened_at=opened_at,
-                body=_body(monitor, kind, severity, incident_id, opened_at, reason),
+                body=_body(
+                    monitor,
+                    action,
+                    level,
+                    incident_id,
+                    opened_at,
+                    "Recovered before notification" if action == "summary" else reason,
+                ),
                 due=now,
             )
         )
@@ -248,11 +305,28 @@ def send(d: Destination, text: str) -> None:
         payload = {"text": text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")}
     if not url.startswith("https://"):
         raise ChannelError("Use HTTPS")
-    http_client().post(url, json=payload, timeout=8).raise_for_status()
+    headers = {"Idempotency-Key": d._delivery_key} if d.kind == "webhook" and d._delivery_key else {}
+    with network_deadline(8):
+        http_client().post(url, json=payload, timeout=8, headers=headers).raise_for_status()
 
 
-def quiet(d: Destination, hour: int) -> bool:
-    return (hour - d.quiet_start) % 24 < (d.quiet_end - d.quiet_start) % 24
+def quiet(d: Destination, hour: int, minute: int = 0) -> bool:
+    start = d.quiet_start * 60 + d.quiet_start_minute
+    end = d.quiet_end * 60 + d.quiet_end_minute
+    return (hour * 60 + minute - start) % 1440 < (end - start) % 1440
+
+
+def retry_delay(exc: Exception, attempt: int) -> float:
+    delay = min(3600.0, 30.0 * 2 ** min(attempt, 7)) * random.uniform(0.85, 1)
+    if isinstance(exc, httpx.HTTPStatusError):
+        value = exc.response.headers.get("Retry-After")
+        if value:
+            try:
+                seconds = float(value) if value.isdecimal() else parsedate_to_datetime(value).timestamp() - time.time()
+                delay = max(delay, seconds)
+            except (ValueError, TypeError, OverflowError, OSError):
+                pass
+    return delay
 
 
 def _error(exc: Exception) -> str:
@@ -279,8 +353,10 @@ def _attempt(item: Delivery, channel: Channel, monitor: Monitor) -> None:
         item.kind = "filtered"
         return
     now = time.time()
-    if quiet(dest, datetime.now(timezone.utc).hour):
-        item.due = now + 60
+    local = datetime.fromtimestamp(now, ZoneInfo(dest.quiet_timezone))
+    if quiet(dest, local.hour, local.minute) and not (item.severity == "critical" and dest.critical_bypass):
+        item.deferred = True
+        item.due = now + 60 - local.second
         return
     if item.kind == "opened" and dest.escalate_minutes:
         deadline = (item.opened_at or now) + 60 * dest.escalate_minutes
@@ -288,11 +364,15 @@ def _attempt(item: Delivery, channel: Channel, monitor: Monitor) -> None:
         if deadline > now:
             item.due = deadline
             return
+    dest._delivery_key = item.delivery_key
     send(dest, item.body)
+    item.delivery_key = None
+    item.retry_started = None
+    item.deferred = False
     item.sent_at = time.time()
     item.last_error = ""
     item.attempts = 0
-    if dest.repeat_minutes and item.kind != "closed":
+    if dest.repeat_minutes and item.kind not in {"closed", "summary"}:
         _reminder(item, monitor)
         item.due = item.sent_at + 60 * dest.repeat_minutes
     else:
@@ -319,6 +399,8 @@ def _deliver(ident: int) -> int:
         item = db.get(Delivery, ident)
         if item is None:
             return 0
+        if not item.delivery_key:
+            item.delivery_key = secrets.token_hex(20)
         channel = db.get(Channel, item.channel)
         monitor = db.get(Monitor, item.monitor_id)
         if not channel or not monitor:
@@ -333,8 +415,12 @@ def _deliver(ident: int) -> int:
     except Exception as exc:
         item.last_error = _error(exc)
         item.attempts += 1
-        item.failed = item.attempts >= settings.delivery_max_attempts
-        item.due = time.time() + min(3600, 30 * 2 ** min(7, item.attempts))
+        now = time.time()
+        item.retry_started = item.retry_started or now
+        until = item.retry_started + 86400
+        delay = retry_delay(exc, item.attempts)
+        item.failed = item.attempts >= settings.delivery_max_attempts or now >= until or delay > 86400
+        item.due = min(until, now + delay)
         logger.warning(
             "Delivery %d channel %d attempt %d failed (%s)", ident, item.channel, item.attempts, item.last_error
         )
@@ -352,6 +438,9 @@ def _deliver(ident: int) -> int:
                 finished=item.finished,
                 attempts=item.attempts,
                 last_error=item.last_error,
+                retry_started=item.retry_started,
+                deferred=item.deferred,
+                delivery_key=item.delivery_key,
             )
         )
         if not cast(CursorResult, result).rowcount and not failed and item.sent_at is not None:

@@ -12,6 +12,13 @@ def utcnow() -> datetime:
 
 class Monitor(Base):
     __tablename__ = "monitors"
+    probe_kind: Mapped[str | None]
+    slow_ms: Mapped[float | None]
+    heartbeat_digest: Mapped[str | None]
+    grace_seconds: Mapped[int | None]
+    decision: Mapped[str | None]
+    approval: Mapped[bool | None]
+
     __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -99,6 +106,10 @@ class Event(Base):
 
 class Delivery(Base):
     __tablename__ = "deliveries"
+    retry_started: Mapped[float | None]
+    deferred: Mapped[bool | None]
+    delivery_key: Mapped[str | None]
+
     kind: Mapped[str] = mapped_column(default="", server_default="")
     severity: Mapped[str] = mapped_column(default="", server_default="")
     incident_id: Mapped[int | None]
@@ -126,6 +137,7 @@ class Channel(Base):
 
 class Maintenance(Base):
     __tablename__ = "maintenance"
+    __table_args__ = (Index("ix_maintenance_active", "monitor_id", "start", "end"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     monitor_id: Mapped[int] = mapped_column(ForeignKey("monitors.id", ondelete="CASCADE"))
     start: Mapped[float]
@@ -142,6 +154,9 @@ class LoginSession(Base):
 
 class WorkerState(Base):
     __tablename__ = "worker_states"
+    __table_args__ = (Index("ix_worker_seen", "last_seen"),)
+    lag_seconds: Mapped[float | None]
+
     id: Mapped[str] = mapped_column(primary_key=True)
     last_seen: Mapped[float]
     version: Mapped[str]

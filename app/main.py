@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import re
@@ -21,12 +22,61 @@ from app.routers import monitors
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     require_schema()
+    if settings.min_key_length and not settings.api_key:
+        from app.database import SessionLocal
+
+        with SessionLocal() as db:
+            if not db.scalar(
+                select(models.Account.id)
+                .where(
+                    models.Account.role == "admin",
+                    models.Account.expires_at.is_(None) | (models.Account.expires_at > time.time()),
+                )
+                .limit(1)
+            ):
+                raise RuntimeError("Provide a bootstrap key until an administrator exists")
     reports.invalidate()
-    yield
+    if not settings.worker_alert_url:
+        yield
+        return
+    stop = asyncio.Event()
+    task = asyncio.create_task(monitor_workers(stop, settings.worker_alert_url))
+    try:
+        yield
+    finally:
+        stop.set()
+        await task
 
 
-app = FastAPI(title="PulseWatch", version="2.4.0", lifespan=lifespan)
+async def monitor_workers(stop: asyncio.Event, url: str):
+    import logging
+
+    delay = settings.worker_timeout
+    while not stop.is_set():
+        try:
+            await asyncio.wait_for(stop.wait(), delay)
+        except TimeoutError:
+            try:
+                await asyncio.to_thread(check_workers, url)
+            except Exception:
+                logging.getLogger(__name__).warning("Worker alert check unavailable")
+            delay = min(30, settings.worker_timeout)
+
+
+def check_workers(url: str):
+    from app.database import SessionLocal
+    from app.worker import claim
+
+    with SessionLocal() as db:
+        if time.time() - last_worker(db) <= settings.worker_timeout:
+            return
+    if claim("worker-offline-alert", 300):
+        notify.send(notify.Destination(kind="webhook", url=url), "PulseWatch critical · No recent worker heartbeat")
+
+
+app = FastAPI(title="PulseWatch", version="2.5.0", lifespan=lifespan)
 app.include_router(monitors.router)
+app.include_router(monitors.pings)
 app.include_router(reports.private)
 app.include_router(reports.router)
 app.include_router(security.router)
@@ -56,7 +106,7 @@ async def headers(request: Request, call_next):
     csp = "frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
     if request.url.path in ("/", "/status"):
         csp += f"; default-src 'self'; script-src 'self' {hashes}; style-src 'self' 'unsafe-inline'"
-    if request.url.path.startswith("/api/"):
+    if request.url.path.startswith("/api/") or request.url.path == "/metrics":
         response.headers["Cache-Control"] = "no-store"
     response.headers["Content-Security-Policy"] = csp
     return response
@@ -79,10 +129,41 @@ def ready(db: Session = Depends(get_db)) -> dict[str, str]:
     return {"status": "ready"}
 
 
+@app.get("/api/v1/admin/diagnostics", dependencies=[Depends(security.require_admin)])
+def diagnostics(db: Session = Depends(get_db)) -> dict[str, str | int | float | None]:
+    last = last_worker(db)
+    return {
+        "worker": "No recent heartbeat" if time.time() - last > settings.worker_timeout else "Online",
+        "lag": db.scalar(
+            select(func.max(models.WorkerState.lag_seconds)).where(
+                models.WorkerState.last_seen >= time.time() - settings.worker_timeout
+            )
+        ),
+        "channels": db.scalar(select(func.count(models.Channel.id))),
+        "retention_days": settings.retention_days,
+        "threshold": settings.alert_latency_ms,
+    }
+
+
 @app.get("/metrics", response_class=PlainTextResponse)
-def prometheus(db: Session = Depends(get_db)) -> str:
+def prometheus(request: Request, db: Session = Depends(get_db)) -> str:
+    import secrets
+
+    if settings.metrics_token:
+        valid = secrets.compare_digest(
+            request.headers.get("Authorization", "").encode(), ("Bearer " + settings.metrics_token).encode()
+        )
+    else:
+        valid = security._bootstrap(request.headers.get("X-API-Key", ""))
+    if not valid:
+        raise HTTPException(401, "Metrics credential required")
     delivery = models.Delivery
     values = {
+        "oldest_overdue_seconds": db.scalar(
+            select(func.max(models.WorkerState.lag_seconds)).where(
+                models.WorkerState.last_seen >= time.time() - settings.worker_timeout
+            )
+        ),
         "monitors_total": db.scalar(select(func.count(models.Monitor.id))),
         "open_alerts": db.scalar(select(func.count(models.Alert.id)).filter_by(resolved=False)),
         "worker_last_seen_seconds": last_worker(db),
@@ -108,6 +189,11 @@ def prometheus(db: Session = Depends(get_db)) -> str:
         label = re.sub(r"[^A-Za-z0-9_]", "_", reason)[:64]
         lines.append(f'pulsewatch_channel_failures{{channel_id="{channel}",reason="{label}"}} {count}')
     return "\n".join(lines) + "\n"
+
+
+@app.get("/favicon.svg", include_in_schema=False)
+def icon():
+    return FileResponse(page.with_name("logo.svg"), media_type="image/svg+xml")
 
 
 @app.get("/status", include_in_schema=False)

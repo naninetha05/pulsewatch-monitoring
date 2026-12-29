@@ -28,7 +28,20 @@ on one machine or share PostgreSQL across workers.
 
 [Browser simulation screenshot](docs/dashboard.png) · [Sample public status page](https://naninetha05.github.io/pulsewatch-monitoring/#status)
 
+## 2.5.0 review build
+
+A worker should keep checking your store even when another endpoint drips data or eight services enter maintenance. This build bounds probe time, excludes active maintenance before assigning work and reports overdue checks separately from process health.
+
+- **Triage an outage.** Open the dashboard to see active incident IDs, confirmation progress, failed samples and estimated coverage. Edit, pause or resume a check from its row. Admins can inspect delivery attempts.
+- **Monitor a scheduled job.** Select Heartbeat, choose the interval and grace period, approve the policy and rotate a dedicated ping token. The job never needs a management key.
+- **Control interruptions.** Critical alerts bypass quiet hours by default. A deferred outage that ends during quiet time produces a recovery summary. Check your channel settings before upgrading.
+- **Upgrade deliberately.** [Read the migration guide](OPERATIONS.md#version-250-checklist). Prometheus needs authentication. The [local Docker quickstart](#first-check-with-docker) builds this checkout. The image-only deployment requires a published tag.
+
 ## First check with Docker
+
+For the unreleased 2.5.0 candidate, check out `release/v2.5.0` after cloning and before running the helper. The default branch contains the current stable release.
+
+Your first trial has three milestones. Confirm a scheduled check, configure a notification channel, then verify that an outage and recovery reach your destination. Follow [the first alert walkthrough](FIRST_ALERT.md). A green monitor alone does not confirm notifications.
 
 For a fresh local trial, install Docker with Compose v2 supporting `up --wait` and Python 3.12 or 3.13.
 Start Docker and use a clean shell with port 8000 available. No Python packages are needed on the host.
@@ -43,7 +56,7 @@ On Windows you can use `py quickstart.py`. On Linux or macOS use `python3 quicks
 The helper creates a private `.env`, a separate Compose project, local image and PostgreSQL volume.
 It starts the API and worker, allows only the bundled internal API health target and waits for a real HTTP 200.
 Open [your dashboard](http://127.0.0.1:8000/) and paste only the value of `PULSEWATCH_API_KEY` from
-`.env` into the sign-in form. Look for **Local API** under **Up**. It runs every 30 seconds.
+`.env` into the sign-in form. Look for **Local API** under **Up**. It runs every 30 seconds. This confirms local scheduling only. Test your real target and delivery channel separately.
 
 **Trying PulseWatch for the first time?** [Share your setup experience](https://github.com/naninetha05/pulsewatch-monitoring/discussions).
 Mention your OS, whether **Local API** reached **Up**, and the first step that was unclear.
@@ -102,17 +115,17 @@ Compose uses its own PostgreSQL volume. Preserve existing passwords on upgrade.
 | Helm | Migration Job, API and worker pods | PostgreSQL, image digest, credentials and optional policy Secret |
 | Render Blueprint | Paid web service, worker and shared PostgreSQL | Encryption key, policy JSON and a verified database migration plan |
 
-PulseWatch v2.4.0 adds a [Docker quickstart](#first-check-with-docker), dashboard search and health filters, and a [browser alert simulator](https://naninetha05.github.io/pulsewatch-monitoring/alerts.html).
+PulseWatch includes a [Docker quickstart](#first-check-with-docker), dashboard search and health filters, and a [browser alert simulator](https://naninetha05.github.io/pulsewatch-monitoring/alerts.html).
 The dashboard also includes a [recurring outage rule preview](OPERATIONS.md#community-alert-rules) and UTC timestamps in recurring alerts.
 For example, three separate 503s in one hour can trigger an alert even if every retry succeeds. The notification lists when each outage began.
-Use matching API and worker versions. Image tag: `ghcr.io/naninetha05/pulsewatch-monitoring:v2.4.0`.
+Use matching API and worker versions. Planned tag after release approval is `ghcr.io/naninetha05/pulsewatch-monitoring:v2.5.0`.
 Read the [upgrade and deployment guide](OPERATIONS.md) before switching versions.
 
 ## Feature matrix
 
 | Area | Available | Limits |
 |---|---|---|
-| Probes | HTTP GET/POST, headers, keyword, TCP, DNS A/AAAA, TLS and domain expiry, heartbeat | Exact operator policy, no ICMP or regional quorum |
+| Probes | HTTP GET/POST, headers, keyword, top-level JSON assertions, host ICMP, TCP, DNS A/AAAA, TLS and domain expiry, heartbeat | Exact operator policy, ICMP requires a host ping utility, no regional quorum |
 | Detection | Two consecutive unhealthy samples by default, optional failure ratio, configurable recovery | Staleness needs a running worker and external watchdog |
 | Alerts | HTTPS webhooks, Slack, Discord, Telegram, SMTP, quiet hours and reminders | Configure channels separately. Delivery can repeat after a transport failure |
 | Access | Admin, editor, viewer, expiring keys and TOTP sessions | Per-process quotas, TLS and trusted proxy configuration are external |
@@ -123,9 +136,9 @@ Read the [upgrade and deployment guide](OPERATIONS.md) before switching versions
 | Reading | Interpretation |
 |---|---|
 | HTTP 200–299 | Successful by default, subject to keyword and status policy |
-| Other HTTP statuses | Fail unless explicitly accepted. HTTP redirects are never followed |
+| Other HTTP statuses | Fail unless explicitly accepted. GET redirects require exact per-hop approval |
 | 0 | No usable HTTP status. Read the check kind, outcome and reason for non-HTTP probes |
-| Over 1000 ms | Slow if otherwise reachable |
+| Over 1000 ms by default | Slow if otherwise reachable |
 | Three intervals without samples | Stale even when the monitor has never reported |
 | Maintenance | Scheduled suppression of checks and incident transitions |
 
@@ -133,7 +146,7 @@ Uptime is the fraction of reported samples that were reachable, not a
 time-weighted availability guarantee. Missing periods add no samples. The
 last 1, 7, 30 and 90 days are selectable. The chart displays up to 60 recent
 samples. A spike is flagged above three times average latency and 100 ms
-with at least five samples. RDAP alone permits same-origin redirects.
+with at least five samples. RDAP only permits same-origin HTTPS redirects.
 
 ## Architecture
 

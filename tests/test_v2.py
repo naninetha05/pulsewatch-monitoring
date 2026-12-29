@@ -183,7 +183,7 @@ def test_probes(monkeypatch):
     response.raise_for_status.return_value.json.return_value = {
         "events": [{"eventAction": "expiration", "eventDate": "2099-01-01T00:00:00Z"}]
     }
-    monkeypatch.setattr(httpx, "get", lambda *a, **kw: response)
+    monkeypatch.setattr(httpx.Client, "get", lambda *a, **kw: response)
     for kind in ["dns", "tls", "tcp", "domain"]:
         assert probes.check(url, probes.Policy(kind=kind)).outcome == "up"
     stream = MagicMock()
@@ -228,7 +228,7 @@ def test_escalation_and_suppression(client, encrypted, monkeypatch):
     )
     probe = Mock()
     monkeypatch.setattr(worker, "probe", probe)
-    assert worker.perform(worker.due({url})[0], None) == 0
+    assert not worker.due({url})
     probe.assert_not_called()
 
 

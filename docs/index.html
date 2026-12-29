@@ -11,18 +11,19 @@
 <nav><a href="#dashboard" id="dash">Dashboard</a><a href="#status" id="status">Public status</a></nav>
 <a class="git" href="https://github.com/naninetha05/pulsewatch-monitoring">GitHub ↗</a></div></header>
 <main class="wrap">
-<div class="intro"><div><div class="kicker">INTERACTIVE DEMO</div><h1 id="heading">Service overview</h1><p>Simulated checks run in your browser. No real requests or alerts are sent.</p></div>
-<div class="actions" id="actions"><button id="reset">Reset</button><button id="simulate">Simulate outage</button></div></div>
-<p><a href="alerts.html">Would a checkout failure trigger an alert? Try your own rules →</a></p>
+<div class="intro"><div><div class="kicker">INTERACTIVE DEMO</div><h1 id="heading">Service overview</h1><p>Explore a simulated outage in your browser. No real requests or alerts are sent. The installed status page only shows services you publish.</p></div>
+<div class="actions" id="actions"><button id="reset">Reset</button><button id="simulate">Simulate confirmed outage</button></div></div>
 <div id="summary" role="status"></div>
 <section class="panel" id="detail">
 <div class="bar"><div><div class="kicker">RESPONSE TIME</div><h2 id="selected"></h2></div>
 <select aria-label="Reporting period" id="period"><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select></div>
 <div class="stats" id="stats"></div>
-<div class="graph"><svg viewBox="0 0 960 144" preserveAspectRatio="none" id="graph" role="img" aria-label="Latency history"></svg></div>
-<div class="bar axis"><span id="start"></span><span id="reading">Hover over the chart for details</span><span>Now</span></div></section>
+<div class="graph"><svg viewBox="0 0 960 144" preserveAspectRatio="none" id="graph" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="95" aria-valuenow="95" aria-label="Latency history"></svg></div>
+<div class="bar axis"><span id="start"></span><span id="reading" aria-live="polite">Use arrow keys or touch the chart</span><span>Now</span></div></section>
 <div class="bar"><h2>Services</h2><small id="hint">Choose a service to inspect</small></div>
 <section id="services" class="panel" aria-label="Service list"></section>
+<p class="method">The demo uses elapsed time and simulated latency. Small outages may round to 100%. Installed PulseWatch counts successful samples and estimates schedule coverage.</p>
 <h2>Incident timeline</h2><section id="events" class="panel"></section>
-<aside><div><h2>Build with PulseWatch</h2><p>Run it locally or pick a first contribution.</p></div><div class="links"><a href="./start/">Project tour ↗</a><a href="https://github.com/naninetha05/pulsewatch-monitoring#start-locally">Quick start ↗</a><a href="https://github.com/naninetha05/pulsewatch-monitoring/labels/good%20first%20issue">First issues ↗</a><a href="https://github.com/naninetha05/pulsewatch-monitoring/discussions">Discussions ↗</a></div></aside>
+<p><a href="alerts.html">Would a checkout failure trigger an alert? Try your own rules →</a></p>
+<aside><div><h2>Build with PulseWatch</h2><p>Run it locally or pick a first contribution.</p></div><div class="links"><a href="./start/">Project tour ↗</a><a href="https://github.com/naninetha05/pulsewatch-monitoring#first-check-with-docker">Docker quickstart ↗</a><a href="https://github.com/naninetha05/pulsewatch-monitoring#start-locally">Manual Python setup ↗</a><a href="https://github.com/naninetha05/pulsewatch-monitoring/labels/good%20first%20issue">First issues ↗</a><a href="https://github.com/naninetha05/pulsewatch-monitoring/discussions">Discussions ↗</a></div></aside>
 <footer>PulseWatch · MIT licensed · Sample data resets on reload</footer></main></body></html>

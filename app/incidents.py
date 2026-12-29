@@ -12,10 +12,18 @@ from app.models import Alert, Audit, Delivery, Hourly, LoginSession, Maintenance
 from app.notify import transition
 
 
-def severity(row: Metric) -> str | None:
+def ingest(db: Session, monitor: Monitor, payload):
+    from app import models
+
+    monitor_id = monitor.id
+    up = 200 <= payload.status_code < 300 if payload.outcome == "unknown" else payload.outcome in {"up", "warning"}
+    return record(db, monitor, models.Metric(monitor_id=monitor_id, up=up, **payload.model_dump()))
+
+
+def severity(row: Metric, threshold: float | None = None) -> str | None:
     if not row.up:
         return "critical"
-    if row.outcome == "warning" or row.latency_ms > settings.alert_latency_ms:
+    if row.outcome == "warning" or row.latency_ms > (threshold or settings.alert_latency_ms):
         return "warning"
     return None
 
@@ -23,9 +31,13 @@ def severity(row: Metric) -> str | None:
 def change(db: Session, monitor: Monitor, level: str | None, reason: str):
     active = list(db.scalars(select(Alert).filter_by(monitor_id=monitor.id, resolved=False).order_by(Alert.id)))
     message = f"{monitor.name} {level or 'recovered'}: {reason}"[:500]
+    monitor.decision = message if level else "Healthy"
     found = False
     for alert in active:
-        if not found and level == alert.severity:
+        if not found and level:
+            if level != alert.severity:
+                alert.severity = level
+                transition(db, monitor, "escalated" if level == "critical" else "downgraded", level, alert.id, reason)
             alert.message = message
             found = True
         else:
@@ -145,9 +157,11 @@ def evaluate(db: Session, monitor: Monitor, metric: Metric):
             .limit(size - 1)
         ),
     ]
-    levels = [severity(row) for row in rows]
+    levels = [severity(row, monitor.slow_ms) for row in rows]
     if levels[0] is None:
         ok = max(recovery, 2 if settings.failure_threshold else 1)
+        good = next((i for i, x in enumerate(levels) if x), len(rows))
+        monitor.decision = f"{good} of {ok} healthy checks" if good < ok else "Healthy"
         if len(rows) >= ok and not any(levels[:ok]):
             change(db, monitor, None, "healthy sample")
         return
@@ -164,6 +178,12 @@ def evaluate(db: Session, monitor: Monitor, metric: Metric):
             change(db, monitor, "critical", match)
             return
     if not consecutive and not ratio:
+        count = next((i for i, x in enumerate(levels) if not x), len(rows))
+        monitor.decision = f"{count} of {streak} consecutive problems"
+        if settings.failure_threshold:
+            monitor.decision += (
+                f" · {sum(bool(x) for x in levels[:window])}/{settings.failure_threshold} in last {window}"
+            )
         return
     recent = levels[: streak if consecutive else window]
     worst = "critical" if "critical" in recent else "warning"
@@ -178,7 +198,7 @@ def evaluate(db: Session, monitor: Monitor, metric: Metric):
     change(db, monitor, worst, reason)
 
 
-def stale_ids(db: Session, target: int | None = None) -> list[int]:
+def stale_ids(db: Session, target: list[int] | None = None) -> list[int]:
     last = (
         select(Metric.recorded_at)
         .where(Metric.monitor_id == Monitor.id)
@@ -191,33 +211,36 @@ def stale_ids(db: Session, target: int | None = None) -> list[int]:
         Maintenance.start <= now.timestamp(), Maintenance.end > now.timestamp()
     )
     rows = db.execute(
-        select(Monitor.id, Monitor.interval_seconds, Monitor.created_at, last).where(
-            Monitor.enabled.is_(True), Monitor.id.not_in(active), Monitor.id == target if target is not None else true()
+        select(
+            Monitor.id, Monitor.interval_seconds, Monitor.created_at, last, Monitor.probe_kind, Monitor.grace_seconds
+        ).where(
+            Monitor.enabled.is_(True),
+            Monitor.id.not_in(active),
+            Monitor.id.in_(target) if target is not None else true(),
         )
     )
     result = []
-    for mid, interval, created, recorded in rows:
+    for mid, interval, created, recorded, kind, grace in rows:
         stamp = recorded or created
         if not stamp.tzinfo:
             stamp = stamp.replace(tzinfo=timezone.utc)
-        if (now - stamp).total_seconds() >= 3 * interval:
+        stale_after = max(3 * interval, interval + (grace or 0)) if kind == "heartbeat" else 3 * interval
+        if (now - stamp).total_seconds() >= stale_after:
             result.append(mid)
     return result
 
 
 def mark_stale():
     with SessionLocal() as db:
-        for mid in stale_ids(db):
-            db.execute(update(Monitor).where(Monitor.id == mid).values(enabled=Monitor.enabled))
-            monitor = db.get(Monitor, mid)
-            if (
-                monitor
-                and monitor.enabled
-                and stale_ids(db, mid)
-                and not db.scalar(select(Alert.id).filter_by(monitor_id=mid, resolved=False))
-            ):
+        ids = stale_ids(db)
+        for start in range(0, len(ids), 200):
+            batch = ids[start : start + 200]
+            db.execute(update(Monitor).where(Monitor.id.in_(batch)).values(enabled=Monitor.enabled))
+            missing = stale_ids(db, batch)
+            active = select(Alert.id).where(Alert.monitor_id == Monitor.id, Alert.resolved.is_(False))
+            for monitor in db.scalars(select(Monitor).where(Monitor.id.in_(missing), ~active.exists())):
                 change(db, monitor, "warning", "no samples for three intervals")
-        db.commit()
+            db.commit()
 
 
 def retention_rules(cutoff: datetime):

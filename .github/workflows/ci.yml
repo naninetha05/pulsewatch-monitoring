@@ -3,7 +3,7 @@ name: CI
 on:
   workflow_call:
   push:
-    branches: [main, release/v2.4.0]
+    branches: [main, "release/**"]
   pull_request:
 
 permissions:
@@ -38,13 +38,15 @@ jobs:
           grep -q 'secretName: "ci-policy"' /tmp/rendered.yml
           grep -q 'pre-install,pre-upgrade' /tmp/rendered.yml
       - run: pip install playwright && playwright install chromium
-      - run: PW_SCREENSHOT=dashboard.png python smoke.py
+      - run: npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/axe" axe-core@4.10.3
+      - run: PW_AXE="$RUNNER_TEMP/axe/node_modules/axe-core/axe.min.js" PW_SCREENSHOT=dashboard.png python smoke.py
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: dashboard
           path: dashboard.png
       - run: node tests/demo.cjs && node tests/welcome.cjs
       - run: python benchmark.py
+      - run: python schedule_benchmark.py
 
   database:
     runs-on: ubuntu-latest
@@ -72,9 +74,9 @@ jobs:
         env:
           PW_TEST_PG: ${{ matrix.postgres }}
         run: |
-          git fetch origin tag v1.0.0 tag v2.0.0
+          git fetch origin tag v1.0.0 tag v2.0.0 tag v2.1.0 tag v2.2.0 tag v2.3.0 tag v2.4.0
           if [[ "$PW_TEST_PG" == 1 ]]; then
-            for db in legacy_1 legacy_2 bench; do
+            for db in legacy_10 legacy_20 legacy_21 legacy_22 legacy_23 legacy_24 bench; do
               PGPASSWORD=ci createdb -h localhost -U postgres "$db"
             done
           fi
@@ -121,4 +123,4 @@ jobs:
           push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           tags: |
             ghcr.io/${{ github.repository }}:${{ github.sha }}
-            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/${{ github.repository }}:edge

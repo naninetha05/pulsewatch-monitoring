@@ -17,8 +17,27 @@ const outage = simulate(scenarios.outage, rule);
 assert.deepEqual(outage.map(row => row.at), [0,15,75,135,195]);
 assert.deepEqual(outage.map(row => row.open), [false,true,true,true,false]);
 assert.equal(simulate(scenarios.brief, rule).some(row => row.opened), false);
+assert.equal(simulate(scenarios.flapping, rule).some(row => row.opened), false);
+assert.equal(simulate(scenarios.flapping, {...rule, confirmations:1}).some(row => row.opened), true);
 assert.equal(simulate(scenarios.repeat, rule).find(row => row.opened).at, 270);
 assert.equal(simulate(scenarios.repeat, {...rule, window_seconds:269}).some(row => row.opened), false);
 assert.equal(simulate(scenarios.repeat, {...rule, window_seconds:270})[6].opened, true);
 assert.equal(simulate(scenarios.outage, {...rule, confirmations:4}).some(row => row.opened), false);
 assert.equal(simulate(scenarios.outage, {confirmations:2,recovery:1})[1].at, 60);
+
+if(process.argv.includes("--vectors")){
+ const matrix=[];
+ for(const confirmations of [1,2,3]) for(const recovery of [1,2])
+ for(const retry of [10,15,20,60]) for(const recurrence of [true,false])
+ for(const codes of Object.values(scenarios)){
+   const r={confirmations,recovery};
+   if(retry<60)r.retry_seconds=retry;
+   if(recurrence)Object.assign(r,{episodes:3,window_seconds:3600});
+   matrix.push([r,simulate(codes,r)]);
+ }
+ for(const window_seconds of [269,270]){
+   const r={...rule,window_seconds};
+   matrix.push([r,simulate(scenarios.repeat,r)]);
+ }
+ process.stdout.write(JSON.stringify(matrix));
+}

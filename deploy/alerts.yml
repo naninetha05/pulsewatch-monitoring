@@ -8,6 +8,13 @@ groups:
           severity: critical
         annotations:
           summary: PulseWatch has stopped reporting worker heartbeats.
+      - alert: PulseWatchBehind
+        expr: pulsewatch_oldest_overdue_seconds > 30
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: PulseWatch has overdue checks even if the worker is alive.
       - alert: PulseWatchStale
         expr: pulsewatch_stale_monitors > 0
         for: 1m
