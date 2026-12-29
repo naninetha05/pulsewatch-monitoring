@@ -204,6 +204,8 @@ def test_recovery_inside_quiet_window(client, monkeypatch, bypass):
         assert [a.args[1].split()[0] for a in sender.call_args_list] == ["Opened", "Closed"]
     else:
         sender.assert_not_called()
+        status = client.get("/api/v1/admin/deliveries").json()
+        assert any(row["deferred"] for row in status)
         notify.configure(json.dumps([dict(kind="webhook", url=URL)]))
         with SessionLocal.begin() as db:
             db.query(m.Delivery).update({"due": 0})
@@ -251,7 +253,7 @@ def test_simulator_decisions(client, monkeypatch):
     if not shutil.which("node"):
         pytest.skip("Node required for cross-language simulator checks")
     vectors = json.loads(subprocess.check_output(["node", "tests/demo.cjs", "--vectors"]))
-    assert len(vectors) == 146
+    assert len(vectors) == 194
     base = m.utcnow()
     with SessionLocal() as db:
         for n, (rule, rows) in enumerate(vectors):

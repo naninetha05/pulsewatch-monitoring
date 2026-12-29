@@ -200,10 +200,10 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.set_viewport_size({"width": width, "height": 900})
                 page.click("#reset-rules")
                 assert "+00:15" in page.inner_text("#headline")
-                for case in ("brief", "repeat", "outage"):
+                for case in ("brief", "repeat", "flapping", "outage"):
                     page.click(f'[data-case="{case}"]')
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                    if case == "brief":
+                    if case in ("brief", "flapping"):
                         assert "No incident" in page.inner_text("#headline")
                     elif case == "repeat":
                         assert "+04:30" in page.inner_text("#headline")

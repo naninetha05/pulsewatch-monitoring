@@ -17,6 +17,8 @@ const outage = simulate(scenarios.outage, rule);
 assert.deepEqual(outage.map(row => row.at), [0,15,75,135,195]);
 assert.deepEqual(outage.map(row => row.open), [false,true,true,true,false]);
 assert.equal(simulate(scenarios.brief, rule).some(row => row.opened), false);
+assert.equal(simulate(scenarios.flapping, rule).some(row => row.opened), false);
+assert.equal(simulate(scenarios.flapping, {...rule, confirmations:1}).some(row => row.opened), true);
 assert.equal(simulate(scenarios.repeat, rule).find(row => row.opened).at, 270);
 assert.equal(simulate(scenarios.repeat, {...rule, window_seconds:269}).some(row => row.opened), false);
 assert.equal(simulate(scenarios.repeat, {...rule, window_seconds:270})[6].opened, true);

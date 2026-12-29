@@ -307,6 +307,7 @@ async function diagnostics(){
     if(session!==generation)return;
     $("setup").textContent="Worker · "+d.worker+" · "+(d.lag==null?"Unknown delay":Math.round(d.lag)+"s overdue")+" · "+
       d.channels+" alert channels · "+d.retention_days+" days retained · Slow above "+d.threshold+" ms";
+    if(!d.channels) $("setup").textContent+=". No notification channels configured. Incidents can appear here without sending an alert. Configure a channel using the operations guide, then test an outage and recovery on a disposable monitor.";
     if(d.worker!=="Online")$("diagnostics").open=true;
   }catch{if(session===generation)$("setup").textContent="Worker status unavailable"}
 }
@@ -316,7 +317,9 @@ $("loadDelivery").onclick=async()=>{
     const rows=await (await request("/api/v1/admin/deliveries?limit=30")).json();
     if(session!==generation)return;
     $("deliveries").textContent=rows.map(d=>"Incident #"+d.incident_id+" · Channel "+d.channel+" · "+d.kind+" · "+
-      (d.failed?"Failed":d.sent_at?"Sent to provider":d.finished?"Skipped":"Pending")+" "+d.last_error).join("\n")||"No deliveries recorded";
+      (d.failed?"Failed":d.finished?(d.sent_at?"Sent to provider":"Skipped"):d.deferred?"Deferred by quiet hours":d.last_error?"Retry pending":"Pending")+
+      (d.last_error?" · "+d.last_error:"")).join("\n")||"No deliveries recorded. Check channel configuration and whether an incident reached its alert threshold.";
+    if(rows.length) $("deliveries").textContent+="\nSent to provider confirms acceptance by the provider. Verify receipt at your destination.";
   }catch(error){if(session===generation)announce("error",error.message)}
 };
 let editing = null;

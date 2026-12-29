@@ -39,6 +39,10 @@ A worker should keep checking your store even when another endpoint drips data o
 
 ## First check with Docker
 
+For the unreleased 2.5.0 candidate, check out `release/v2.5.0` after cloning and before running the helper. The default branch contains the current stable release.
+
+Your first trial has three milestones. Confirm a scheduled check, configure a notification channel, then verify that an outage and recovery reach your destination. Follow [the first alert walkthrough](FIRST_ALERT.md). A green monitor alone does not confirm notifications.
+
 For a fresh local trial, install Docker with Compose v2 supporting `up --wait` and Python 3.12 or 3.13.
 Start Docker and use a clean shell with port 8000 available. No Python packages are needed on the host.
 

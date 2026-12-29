@@ -110,6 +110,7 @@ class DeliveryStatus(BaseModel):
     attempts: int
     failed: bool
     finished: bool
+    deferred: bool | None
     last_error: str
 
 

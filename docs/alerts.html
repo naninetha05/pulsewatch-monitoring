@@ -8,7 +8,7 @@
 <meta property="og:description" content="Replay an outage and compare retry and recovery settings.">
 <meta property="og:image" content="https://naninetha05.github.io/pulsewatch-monitoring/banner.svg">
 <title>Would this trigger an alert? · PulseWatch</title>
-<meta name="description" content="Try three HTTP failure scenarios, tune retry and recovery rules and copy a PulseWatch monitor configuration. Runs locally in your browser.">
+<meta name="description" content="Replay HTTP outages and flapping, tune retry and recovery rules and copy a PulseWatch monitor configuration. Runs locally in your browser.">
 <style>
 * { box-sizing:border-box }
 body { margin:0; color:#12343a; background:#f3f7f5; font:16px/1.5 system-ui,sans-serif }
@@ -74,6 +74,7 @@ PulseWatch</a><a href="https://github.com/naninetha05/pulsewatch-monitoring#firs
 <button data-case="outage" aria-pressed="true">Checkout outage</button>
 <button data-case="brief" aria-pressed="false">One brief failure</button>
 <button data-case="repeat" aria-pressed="false">Three separate failures</button>
+<button data-case="flapping" aria-pressed="false">Flapping, then stable</button>
 </div>
 <noscript>Enable JavaScript to simulate checks.</noscript>
 <div class="grid">
@@ -104,6 +105,7 @@ PulseWatch</a><a href="https://github.com/naninetha05/pulsewatch-monitoring#firs
 const scenarios = {
   outage: [503,503,503,200,200],
   brief: [503,200,200],
+  flapping: [503,200,503,200,200,200],
   repeat: [503,200,200,503,200,200,503,200,200]
 };
 

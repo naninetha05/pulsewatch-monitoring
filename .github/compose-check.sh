@@ -41,7 +41,32 @@ for i in {1..30}; do docker compose exec -T worker test -f /tmp/delivered && bre
 docker compose exec -T worker test -f /tmp/delivered
 api overview | jq -e 'any(.[]; .name=="API" and .latest.status_code==200)'
 api alerts | jq -e 'any(.[]; .severity=="critical")'
+api monitors/2/metrics -d '{"status_code":200,"latency_ms":30}'
+api monitors/2/metrics -d '{"status_code":200,"latency_ms":30}'
+for i in {1..30}; do
+  if api admin/deliveries | jq -e 'any(.[]; .kind=="closed" and .sent_at!=null)' >/dev/null; then break; fi
+  sleep 1
+done
+api admin/deliveries | jq -e 'any(.[]; .kind=="closed" and .sent_at!=null)'
+docker compose exec -T worker python -c 'import json; from pathlib import Path; rows=[json.loads(x) for x in Path("/tmp/received.jsonl").read_text().splitlines()]; assert len(rows)>=2, rows'
+docker compose restart worker
+for i in {1..30}; do
+  if docker compose exec -T worker python -m app.worker --healthcheck; then break; fi
+  sleep 1
+done
+docker compose exec -T worker python -m app.worker --healthcheck
 docker compose exec -T api python -m alembic check
+# Restore a snapshot into a separate database and compare durable records.
+docker compose stop worker
+docker compose exec -T db pg_dump -U pulsewatch -Fc pulsewatch > "$tmp/restore.dump"
+docker compose exec -T db createdb -U pulsewatch pulsewatch_restore
+docker compose exec -T db pg_restore -U pulsewatch -d pulsewatch_restore --exit-on-error < "$tmp/restore.dump"
+for table in monitors metrics alerts deliveries channels; do
+  original=$(docker compose exec -T db psql -U pulsewatch -Atc "SELECT count(*) FROM $table")
+  restored=$(docker compose exec -T db psql -U pulsewatch -d pulsewatch_restore -Atc "SELECT count(*) FROM $table")
+  test "$original" = "$restored"
+done
+docker compose start worker
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U pulsewatch -c "INSERT INTO audit (actor,action,created_at) VALUES ('expired','CI',now()-interval '200 days')"
 docker compose exec -T worker python -c 'from app.worker import cleanup; cleanup()'
 docker compose exec -T db psql -U pulsewatch -Atc "SELECT count(*) FROM audit WHERE actor='expired'" | grep -x 0
