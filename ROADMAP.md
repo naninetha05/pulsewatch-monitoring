@@ -2,9 +2,9 @@
 
 [Release history](CHANGELOG.md) · [Contributor guide](CONTRIBUTING.md)
 
-## 2.5.0 under review
+## 2.5.0
 
-The candidate combines scheduler fairness, bounded probes, alert recovery, scoped heartbeats, operator diagnostics and accessible chart controls. Review the migration and delivery changes in [Operations](OPERATIONS.md) before testing. No stable tag has been assigned to this build.
+Version 2.5.0 combines scheduler fairness, bounded probes, alert recovery, scoped heartbeats, operator diagnostics and accessible chart controls. Review the migration and delivery changes in [Operations](OPERATIONS.md) before testing.
 
 ## Help validate the changes
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.5.0 · Unreleased
+## 2.5.0 · Reliable monitoring and clearer incident workflows
 
 - Add a flapping simulation that recovers below the default incident threshold, with backend parity checks.
 - Explain missing notification channels, quiet-hour deferrals and pending retries. Add a first-alert onboarding walkthrough.
