@@ -4,7 +4,7 @@ sqlalchemy==2.0.59
 pydantic==2.14.4
 pydantic-settings==2.16.4
 psycopg[binary]==3.3.11
-httpx==0.28.0
+httpx==0.29.0
 httpcore==1.0.9
 tzdata==2026.6
 PyYAML==6.0.5
