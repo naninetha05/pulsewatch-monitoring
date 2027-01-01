@@ -29,14 +29,40 @@ from app.probes import Policy, run
 from app.schemas import MetricIn
 
 log = logging.getLogger("pulsewatch.worker")
-VERSION = "2.5.0"
+VERSION = "3.0.0"
 
 
 def approved_url(value: str) -> str:
+    if any(c.isspace() for c in value) or "\\" in value:
+        raise ValueError("Ambiguous target")
     url = HttpUrl(value)
+    if not url.host or "*" in url.host or url.port == 0:
+        raise ValueError("Explicit target required")
     if url.username or url.password or url.fragment is not None:
         raise ValueError("Use an HTTP(S) URL without credentials or fragments")
     return str(url)
+
+
+def validate_policy(target: str, policy: Policy) -> None:
+    """Reject credential exposure before any worker threads start."""
+    for dest in [target, *policy.redirects]:
+        approved_url(dest)
+    if target.startswith("http://") and (policy.headers or policy.body or policy.kind == "docker"):
+        raise ValueError("Headers, request bodies and container inspection require HTTPS")
+    if policy.proxy:
+        from urllib.parse import urlsplit
+
+        proxy = urlsplit(policy.proxy)
+        if (
+            proxy.username is not None
+            or proxy.query
+            or proxy.fragment
+            or proxy.path not in ("", "/")
+            or proxy.port == 0
+        ):
+            raise ValueError("Use a proxy without embedded credentials or paths")
+    for alternate in policy.alternates.values():
+        validate_policy(target, alternate)
 
 
 def probe(url: str) -> MetricIn:
@@ -348,6 +374,10 @@ def serve(policies: dict[str, Policy], approved: set[str], once: bool, stop: thr
     worker_id = f"{socket.gethostname()}:{os.getpid()}"
     jobs: dict[int, Future[int]] = {}
     delivery: Future[int] | None = None
+    from app.subscriptions import deliver
+
+    mailing = None
+    next_mail = 0.0
     next_stale = next_cleanup = next_state = next_delivery = next_ping = 0.0
     wake = threading.Event()
     lag = 0.0
@@ -356,6 +386,7 @@ def serve(policies: dict[str, Policy], approved: set[str], once: bool, stop: thr
         ThreadPoolExecutor(settings.concurrency) as pool,
         ThreadPoolExecutor(8) as channels,
         ThreadPoolExecutor(1) as sender,
+        ThreadPoolExecutor(1) as mailer,
     ):
         queue = ChannelQueue(channels)
         try:
@@ -383,6 +414,11 @@ def serve(policies: dict[str, Policy], approved: set[str], once: bool, stop: thr
                         next_stale = time.monotonic() + 15
                         if claim("stale", 15):
                             mark_stale()
+                    if settings.subscription_channel and tick >= next_mail and (mailing is None or mailing.done()):
+                        next_mail = tick + 15
+                        if mailing and mailing.exception():
+                            log.error("Subscription delivery failed")
+                        mailing = mailer.submit(deliver)
                     if once:
                         # Synchronous CLI use should report job failures to the caller.
                         list(pool.map(lambda m: scheduled(m, policies, stop), due(approved)))
@@ -442,6 +478,10 @@ def main() -> None:
         content = args.policy.read_bytes() if args.policy else os.getenv("PULSEWATCH_POLICY_JSON") or "{}"
         source = TypeAdapter(dict[str, Policy]).validate_json(content)
         policies = {approved_url(k): v for k, v in source.items()}
+        if len(policies) != len(source):
+            raise ValueError("Conflicting normalized targets")
+        for target, policy in policies.items():
+            validate_policy(target, policy)
     except (ValueError, OSError):
         # Pydantic's raw validation errors may reveal sensitive headers.
         parser.error("Invalid probe policy. Check --policy or PULSEWATCH_POLICY_JSON")

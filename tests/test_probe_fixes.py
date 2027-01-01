@@ -28,6 +28,46 @@ def test_default_http_policy(monkeypatch, code, status):
     assert result.status_code == code and result.outcome == status
 
 
+@pytest.mark.parametrize(
+    "protocol,reply,expected",
+    [
+        ("redis", [b"+PO", b"NG\r\n"], "up"),
+        ("redis", [b""], "down"),
+        ("postgres", [b"S"], "up"),
+        ("postgres", [b"N"], "up"),
+        ("postgres", [b"?"], "down"),
+    ],
+)
+def test_protocol(monkeypatch, protocol, reply, expected):
+    stream = MagicMock()
+    stream.__enter__.return_value.recv.side_effect = reply
+    monkeypatch.setattr(probes, "addresses", lambda *args: ["127.0.0.1"])
+    monkeypatch.setattr(probes.socket, "create_connection", Mock(return_value=stream))
+    assert run(URL, Policy(kind="tcp", tcp_protocol=protocol)).outcome == expected
+
+
+def test_content_checks(monkeypatch):
+    import hashlib
+
+    stream = MagicMock()
+    response = stream.__enter__.return_value
+    response.status_code = 200
+    response.headers = {}
+    response.iter_raw.return_value = [b"re", b"ady"]
+    monkeypatch.setattr(httpx.Client, "stream", lambda *a, **kw: stream)
+    policy = Policy(content_sha256=hashlib.sha256(b"ready").hexdigest(), forbidden_keyword="offline")
+    assert run(URL, policy).outcome == "up"
+    assert run(URL, Policy(forbidden_keyword="ready")).outcome == "down"
+    response.iter_raw.return_value = [b"changed"]
+    assert run(URL, policy).reason == "Response content changed"
+    response.iter_raw.return_value = [b"x" * 1048576]
+    assert run(URL, Policy(forbidden_keyword="error")).outcome == "down"
+    with pytest.raises(ValidationError):
+        Policy(content_sha256="wrong")
+    with pytest.raises(ValidationError):
+        Policy(kind="tcp", forbidden_keyword="oops")
+
+
 def test_post_and_keyword_mismatch(monkeypatch):
     stream = MagicMock()
     response = stream.__enter__.return_value
@@ -105,7 +145,7 @@ def test_dns_and_tcp(monkeypatch):
     assert run(URL, Policy(kind="dns")).outcome == "down"
     result = run(URL, Policy(kind="dns"))
     assert result.status_code == 0 and result.outcome == "down" and "sensitive" not in result.reason
-    monkeypatch.setattr(probes, "addresses",lambda *args:["127.0.0.1"])
+    monkeypatch.setattr(probes, "addresses", lambda *args: ["127.0.0.1"])
     monkeypatch.setattr(probes.socket, "create_connection", MagicMock())
     result = run(URL, Policy(kind="tcp"))
     assert result.outcome == "up" and result.check_kind == "tcp" and result.status_code == 0
@@ -118,7 +158,7 @@ def test_expiry_warning_preserves_uptime(client, monkeypatch):
         "notAfter": expiry.strftime("%b %d %H:%M:%S %Y GMT")
     }
     with monkeypatch.context() as m:
-        m.setattr(probes,"addresses",lambda *args:["127.0.0.1"])
+        m.setattr(probes, "addresses", lambda *args: ["127.0.0.1"])
         m.setattr(probes.socket, "create_connection", MagicMock())
         m.setattr(probes.ssl, "create_default_context", lambda: mock_context)
         sample = run(URL, Policy(kind="tls"))

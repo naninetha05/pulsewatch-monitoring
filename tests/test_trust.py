@@ -236,6 +236,8 @@ def test_retry_and_crash_key(client, monkeypatch):
         db.query(m.Delivery).update({"due": 0})
     notify.dispatch()
     assert sent[0] and sent[0] == sent[1]
+    timeline = client.get("/api/v1/admin/deliveries").json()[0]["timeline"]
+    assert [e["state"] for e in timeline] == ["claimed", "claimed", "accepted"]
     response = httpx.Response(429, headers={"Retry-After": "3600"}, request=httpx.Request("GET", URL))
     with pytest.raises(httpx.HTTPStatusError) as info:
         response.raise_for_status()

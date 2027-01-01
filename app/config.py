@@ -12,7 +12,31 @@ class AlertRule(BaseModel):
     group: str | None = Field(default=None, min_length=1, max_length=80)
 
 
+class StatusPage(BaseModel):
+    domain: str | None = Field(default=None, max_length=253, pattern=r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+    model_config = ConfigDict(extra="forbid", strict=True)
+    brand: str = Field(min_length=1, max_length=80)
+    ids: list[int] = Field(min_length=1, max_length=500)
+
+
 class Settings(BaseSettings):
+    backup_dir: str = ""
+    public_pages: dict[str, StatusPage] = Field(default_factory=dict, max_length=32)
+
+    @field_validator("public_pages")
+    @classmethod
+    def validate_pages(cls, pages: dict[str, StatusPage]) -> dict[str, StatusPage]:
+        import re
+
+        hosts = [p.domain for p in pages.values() if p.domain]
+        if len(hosts) != len(set(hosts)):
+            raise ValueError("Duplicate status domain")
+
+        for slug, page in pages.items():
+            if not re.fullmatch("[a-z0-9][a-z0-9-]{0,47}", slug) or min(page.ids) < 1:
+                raise ValueError("Invalid status page slug or monitor ID")
+        return pages
+
     alert_rules: dict[str, AlertRule] = Field(default_factory=dict)
     model_config = SettingsConfigDict(
         env_prefix="PULSEWATCH_", env_file=".env", env_ignore_empty=True, extra="ignore", hide_input_in_errors=True
@@ -34,8 +58,17 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def check_window(self):
-        if self.api_key and len(self.api_key) < self.min_key_length:
+        if self.encryption_key:
+            from cryptography.fernet import Fernet
+
+            try:
+                Fernet(self.encryption_key.encode())
+            except ValueError:
+                raise ValueError("Invalid PULSEWATCH_ENCRYPTION_KEY. Use the original Fernet key.") from None
+        if self.api_key and (not self.api_key.strip() or len(self.api_key.strip()) < self.min_key_length):
             raise ValueError("Bootstrap credential too short")
+        if self.api_key and self.api_key == self.encryption_key:
+            raise ValueError("Keep API and encryption secrets separate")
         if self.failure_threshold > self.failure_window:
             raise ValueError("failure_threshold must be <= failure_window")
         return self
@@ -43,6 +76,7 @@ class Settings(BaseSettings):
     recovery_confirmations: int = Field(default=1, ge=1, le=10)
     failure_window: int = Field(default=5, ge=2, le=100)
     failure_threshold: int = Field(default=0, ge=0, le=100)
+    require_https: bool = False
     require_worker: bool = False
     worker_timeout: int = Field(default=60, ge=5)
     audit_retention_days: int = Field(default=100, ge=1)
@@ -52,11 +86,13 @@ class Settings(BaseSettings):
     retention_days: int = Field(default=100, ge=1)
     concurrency: int = Field(default=8, ge=1, le=64)
     brand: str = "PulseWatch"
+    subscription_channel: str = ""
     public_ids: list[int] = []
     ai_url: str | None = None
     metrics_token: str | None = Field(default=None, min_length=24)
     worker_alert_url: str | None = None
     watchdog_url: str | None = None
+    allow_private_notify: bool = False
 
     @field_validator("ai_url", "watchdog_url", "worker_alert_url")
     @classmethod

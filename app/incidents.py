@@ -1,6 +1,7 @@
 """Shared ingestion path for scheduled and external samples."""
 
 import time
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select, true, update
@@ -157,14 +158,30 @@ def evaluate(db: Session, monitor: Monitor, metric: Metric):
             .limit(size - 1)
         ),
     ]
-    levels = [severity(row, monitor.slow_ms) for row in rows]
+    level, reason = decide(rows, monitor.slow_ms, rule, lambda: pattern(db, monitor, metric, rule))
+    if level == "hold":
+        monitor.decision = reason
+    else:
+        change(db, monitor, level, reason)
+
+
+def decide(
+    rows: list[Metric], slow_ms: float | None, rule: AlertRule, match_pattern: Callable[[], str | None]
+) -> tuple[str | None, str]:
+    """Newest sample first. A hold keeps the current incident state unchanged."""
+    streak = rule.confirmations or settings.confirmations
+    recovery = rule.recovery or settings.recovery_confirmations
+    metric = rows[0]
+    levels = [severity(row, slow_ms) for row in rows]
     if levels[0] is None:
         ok = max(recovery, 2 if settings.failure_threshold else 1)
         good = next((i for i, x in enumerate(levels) if x), len(rows))
-        monitor.decision = f"{good} of {ok} healthy checks" if good < ok else "Healthy"
-        if len(rows) >= ok and not any(levels[:ok]):
-            change(db, monitor, None, "healthy sample")
-        return
+        if good < ok:
+            return "hold", f"{good} of {ok} healthy checks"
+        return None, (
+            f"Recovery confirmed after {ok} healthy check(s). "
+            f"Latest {metric.check_kind}: {metric.status_code}, {metric.latency_ms:.0f} ms"
+        )
     consecutive = len(rows) >= streak and all(levels[:streak])
     window = settings.failure_window
     ratio = (
@@ -173,18 +190,15 @@ def evaluate(db: Session, monitor: Monitor, metric: Metric):
         and sum(bool(x) for x in levels[:window]) >= settings.failure_threshold
     )
     if not metric.up and (rule.episodes or (rule.group and not consecutive and not ratio)):
-        match = pattern(db, monitor, metric, rule)
+        match = match_pattern()
         if match:
-            change(db, monitor, "critical", match)
-            return
+            return "critical", match
     if not consecutive and not ratio:
         count = next((i for i, x in enumerate(levels) if not x), len(rows))
-        monitor.decision = f"{count} of {streak} consecutive problems"
+        decision = f"{count} of {streak} consecutive problems"
         if settings.failure_threshold:
-            monitor.decision += (
-                f" · {sum(bool(x) for x in levels[:window])}/{settings.failure_threshold} in last {window}"
-            )
-        return
+            decision += f" · {sum(bool(x) for x in levels[:window])}/{settings.failure_threshold} in last {window}"
+        return "hold", decision
     recent = levels[: streak if consecutive else window]
     worst = "critical" if "critical" in recent else "warning"
     cause = rows[recent.index(worst)]
@@ -195,7 +209,12 @@ def evaluate(db: Session, monitor: Monitor, metric: Metric):
         reason = f"slow response {cause.latency_ms:.0f} ms"
     elif not cause.status_code and not cause.reason:
         reason = "connection failed"
-    change(db, monitor, worst, reason)
+    basis = (
+        f"{streak} consecutive problems"
+        if consecutive
+        else f"{sum(bool(x) for x in levels[:window])} problems in {window} samples"
+    )
+    return worst, f"{basis}: {reason}"
 
 
 def stale_ids(db: Session, target: list[int] | None = None) -> list[int]:

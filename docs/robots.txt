@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://naninetha05.github.io/pulsewatch-monitoring/sitemap.xml

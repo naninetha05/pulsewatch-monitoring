@@ -74,7 +74,13 @@ class PublicStatus(BaseModel):
     maintenance: list[WindowOut]
 
 
+class PrivateEvent(EventOut):
+    incident_id: int | None
+    explanation: str | None
+
+
 class Dashboard(PublicStatus):
+    events: list[PrivateEvent]  # type: ignore[assignment]
     assistant_enabled: bool
     services: list[Chart]  # type: ignore[assignment]
 
@@ -87,12 +93,28 @@ def validate_window(window: Window):
         raise HTTPException(422, "Invalid or excessive maintenance window")
 
 
+class Schedule(Window):
+    repeat_days: int = Field(default=7, ge=1, le=365)
+    occurrences: int = Field(default=1, ge=1, le=52)
+
+
 @private.post("/monitors/{mid}/maintenance", response_model=WindowOut)
-def schedule(mid: int, window: Window, db: Session = Depends(get_db)):
+def schedule(mid: int, window: Schedule, db: Session = Depends(get_db)):
     _get_monitor(db, mid)
     validate_window(window)
-    item = Maintenance(monitor_id=mid, **window.model_dump())
-    db.add(item)
+    if window.occurrences > 1 and window.end - window.start > window.repeat_days * 86400:
+        raise HTTPException(422, "Recurring windows overlap")
+    items = [
+        Maintenance(
+            monitor_id=mid,
+            note=window.note,
+            start=window.start + i * window.repeat_days * 86400,
+            end=window.end + i * window.repeat_days * 86400,
+        )
+        for i in range(window.occurrences)
+    ]
+    item = items[0]
+    db.add_all(items)
     db.commit()
     invalidate()
     return item
@@ -129,13 +151,14 @@ def cancel(ident: int, db: Session = Depends(get_db)) -> Response:
     return Response(status_code=204)
 
 
-def report_data(db, days, public=False, detail=False):
-    current = service_rows(db, settings.public_ids if public else None)
+def report_data(db, days, public=False, detail=False, ids=None):
+    allowed = settings.public_ids if ids is None else ids
+    current = service_rows(db, allowed if public else None)
     totals = aggregate(db, days, [item["id"] for item in current])
     result = []
     for row in current:
         mid = row["id"]
-        if public and mid not in settings.public_ids:
+        if public and mid not in allowed:
             continue
         data = totals.get(mid, dict(samples=0, uptime=None, latency=None))
         latest = row["latest"]
@@ -201,7 +224,7 @@ def export(days: Days = "7", db: Session = Depends(get_db)):
     )
 
 
-@private.get("/events", response_model=list[EventOut])
+@private.get("/events", response_model=list[PrivateEvent])
 def events(
     db: Session = Depends(get_db),
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
@@ -219,6 +242,39 @@ def invalidate():
         _cache.clear()
 
 
+class RSSResponse(Response):
+    media_type = "application/rss+xml"
+
+
+@router.get("/feeds/{slug}", dependencies=[Depends(public_limit)], response_class=RSSResponse)
+@router.get("/feeds", dependencies=[Depends(public_limit)], response_class=RSSResponse)
+def subscription(request: Request, db: Session = Depends(get_db)) -> Response:
+    from email.utils import format_datetime
+    from xml.etree import ElementTree as xml
+
+    slug = request.path_params.get("slug")
+    snapshot, _ = public_snapshot(db, slug)
+    names = {s.id: s.name for s in snapshot.services}
+    rss = xml.Element("rss", version="2.0")
+    channel = xml.SubElement(rss, "channel")
+    xml.SubElement(channel, "title").text = snapshot.brand
+    xml.SubElement(channel, "description").text = "Recent incident activity"
+    xml.SubElement(channel, "link").text = str(request.base_url) + "status" + ("/" + slug if slug else "")
+    for event in snapshot.events:
+        if event.monitor_id not in names:
+            continue
+        item = xml.SubElement(channel, "item")
+        xml.SubElement(item, "title").text = f"{names[event.monitor_id]} · {event.severity} {event.kind}"
+        xml.SubElement(item, "guid", isPermaLink="false").text = f"{event.monitor_id}-{event.id}-{event.created_at}"
+        xml.SubElement(item, "pubDate").text = format_datetime(event.created_at)
+    return RSSResponse(xml.tostring(rss, encoding="utf-8", xml_declaration=True))
+
+
+@router.get("/public/status/{slug}", dependencies=[Depends(public_limit)], response_model=PublicStatus)
+def named_public(slug: str, request: Request, response: Response, db: Session = Depends(get_db)):
+    return public(request, response, db)
+
+
 @router.get(
     "/public/status",
     dependencies=[Depends(public_limit)],
@@ -226,7 +282,7 @@ def invalidate():
     responses={304: {"description": "Unchanged snapshot"}},
 )
 def public(request: Request, response: Response, db: Session = Depends(get_db)) -> PublicStatus | Response:
-    snapshot, remaining = public_snapshot(db)
+    snapshot, remaining = public_snapshot(db, request.path_params.get("slug"))
     etag = 'W/"' + hashlib.sha256(snapshot.model_dump_json().encode()).hexdigest() + '"'
     headers = {"ETag": etag, "Cache-Control": "public, no-cache"}
     if etag in [v.strip() for v in request.headers.get("if-none-match", "").split(",")]:
@@ -235,12 +291,18 @@ def public(request: Request, response: Response, db: Session = Depends(get_db)) 
     return snapshot
 
 
-def public_snapshot(db: Session) -> tuple[PublicStatus, int]:
-    if not settings.public_ids:
+def public_snapshot(db: Session, slug: str | None = None) -> tuple[PublicStatus, int]:
+    ids, brand = settings.public_ids, settings.brand
+    if slug is not None:
+        page = settings.public_pages.get(slug)
+        if page is None:
+            raise HTTPException(404, "Unknown status page")
+        ids, brand = page.ids, page.brand
+    if not ids:
         raise HTTPException(404, "Public status disabled")
     from app.models import RequestCounter
 
-    buckets = ["status", *(f"status:{mid}" for mid in settings.public_ids)]
+    buckets = ["status", *(f"status:{mid}" for mid in ids)]
     revision = tuple(
         db.execute(
             select(RequestCounter.bucket, RequestCounter.hits)
@@ -248,26 +310,25 @@ def public_snapshot(db: Session) -> tuple[PublicStatus, int]:
             .order_by(RequestCounter.bucket)
         )
     )
-    key = (settings.brand, tuple(settings.public_ids), revision)
+    key = (brand, tuple(ids), revision)
     with _guard:
         cached = _cache.get(key)
         if cached and cached[0] > time.monotonic():
             return cached[1], max(0, int(cached[0] - time.monotonic()))
         snapshot = PublicStatus.model_validate(
             {
-                "brand": settings.brand,
-                "services": report_data(db, 30, True),
+                "brand": brand,
+                "services": report_data(db, 30, True, ids=ids),
                 "events": db.scalars(
-                    select(Event).where(Event.monitor_id.in_(settings.public_ids)).order_by(Event.id.desc()).limit(30)
+                    select(Event).where(Event.monitor_id.in_(ids)).order_by(Event.id.desc()).limit(30)
                 ).all(),
                 "maintenance": db.scalars(
-                    select(Maintenance).where(
-                        Maintenance.monitor_id.in_(settings.public_ids), Maintenance.end > time.time()
-                    )
+                    select(Maintenance).where(Maintenance.monitor_id.in_(ids), Maintenance.end > time.time())
                 ).all(),
             }
         )
-        _cache.clear()
+        if len(_cache) >= 64:
+            _cache.clear()
         _cache[key] = (time.monotonic() + settings.public_cache_seconds, snapshot)
         return snapshot, settings.public_cache_seconds
 

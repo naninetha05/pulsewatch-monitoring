@@ -1,10 +1,13 @@
 """Encrypted notification destinations and a database-backed delivery queue."""
 
 import argparse
+import ipaddress
 import logging
+import math
 import random
 import secrets
 import smtplib
+import socket
 import ssl
 import sys
 import time
@@ -18,7 +21,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, TypeAdapter, field_validator
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.engine import CursorResult
@@ -29,7 +32,7 @@ from app.database import SessionLocal, get_db
 from app.http_pool import deadline as network_deadline
 from app.http_pool import http_client
 from app.models import Alert, Channel, Delivery, Event, Monitor
-from app.security import cipher, require_admin
+from app.security import _limit, cipher, require_admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/admin", dependencies=[Depends(require_admin)])
@@ -39,10 +42,53 @@ class ChannelError(ValueError):
     """Operator-facing messages with no configuration values."""
 
 
+def _validate_public_url(url: str) -> None:
+    try:
+        parsed = urlsplit(url)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError as exc:
+        raise ChannelError("Invalid notification URL") from exc
+    if not url.startswith("https://") or not hostname:
+        raise ChannelError("Use an HTTPS webhook")
+    if parsed.username is not None or parsed.fragment or port == 0 or "\\" in url or any(c.isspace() for c in url):
+        raise ChannelError("Invalid notification URL")
+
+    lowered = hostname.lower()
+    if lowered == "localhost" or lowered.endswith(".localhost") or lowered.endswith(".local"):
+        raise ChannelError("Use a public notification URL")
+    try:
+        addresses = [ipaddress.ip_address(hosted) for hosted in (hostname.strip("[]"),)]
+    except ValueError:
+        addresses = []
+        try:
+            for result in socket.getaddrinfo(hostname, port or 443, type=socket.SOCK_STREAM):
+                try:
+                    addresses.append(ipaddress.ip_address(str(result[4][0]).split("%", 1)[0]))
+                except ValueError:
+                    continue
+        except socket.gaierror:
+            pass
+    if settings.allow_private_notify:
+        return
+    for address in addresses:
+        if (
+            address.is_private
+            or address.is_loopback
+            or address.is_link_local
+            or address.is_reserved
+            or address.is_multicast
+        ):
+            raise ChannelError("Use a public notification URL")
+
+
 class Destination(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(default="", pattern=r"^[a-zA-Z0-9_.-]{0,80}$")
-    kind: Literal["webhook", "slack", "discord", "telegram", "email"]
+    kind: Literal["webhook", "slack", "discord", "telegram", "email", "gotify", "ntfy", "teams", "pagerduty"]
+    _incident: str = PrivateAttr(default="")
+    _action: str = PrivateAttr(default="trigger")
+    _level: str = PrivateAttr(default="info")
     url: str = ""
     token: str = ""
     chat_id: str = ""
@@ -85,14 +131,32 @@ class Destination(BaseModel):
         return (self.kind, self.url)
 
     def validate_route(self) -> None:
+        if self.url:
+            parsed = urlsplit(self.url)
+            if (
+                parsed.username is not None
+                or parsed.fragment
+                or parsed.port == 0
+                or "\\" in self.url
+                or any(c.isspace() for c in self.url)
+            ):
+                raise ChannelError("Invalid notification URL")
+        if self.kind == "pagerduty":
+            if not self.token.strip() or not self.name or self.url:
+                raise ChannelError("PagerDuty requires a name and routing token only")
+            return
+        if self.kind == "gotify" and not self.token.strip():
+            raise ChannelError("Missing Gotify application token")
         if self.kind == "email":
-            if not (self.host and self.sender and self.recipient):
+            if not (self.host.strip() and self.sender.strip() and self.recipient.strip()) or any(
+                c in self.host + self.sender + self.recipient for c in "\r\n"
+            ):
                 raise ChannelError("Missing email delivery settings")
         elif self.kind == "telegram":
             if not (self.token and self.chat_id):
                 raise ChannelError("Missing Telegram delivery settings")
-        elif not self.url.startswith("https://") or not urlsplit(self.url).hostname:
-            raise ChannelError("Use an HTTPS webhook")
+        else:
+            _validate_public_url(self.url)
 
 
 class DeliveryStatus(BaseModel):
@@ -112,6 +176,8 @@ class DeliveryStatus(BaseModel):
     finished: bool
     deferred: bool | None
     last_error: str
+    timeline: list[dict] | None = None
+    retry_started: float | None = None
 
 
 @router.get("/deliveries", response_model=list[DeliveryStatus])
@@ -133,6 +199,105 @@ def deliveries(
 
 def decode(channel: Channel) -> Destination:
     return Destination.model_validate_json(cipher().decrypt(channel.encrypted.encode()))
+
+
+class Routing(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    min_severity: Literal["warning", "critical"]
+    repeat_minutes: int = Field(ge=0, le=43200)
+
+
+def route_info(row: Channel) -> dict[str, str | int]:
+    dest = decode(row)
+    return dict(
+        id=row.id, name=dest.name, kind=dest.kind, min_severity=dest.min_severity, repeat_minutes=dest.repeat_minutes
+    )
+
+
+@router.get("/channels")
+def list_channels(db: Session = Depends(get_db)) -> list[dict[str, str | int]]:
+    return [route_info(row) for row in db.scalars(select(Channel).order_by(Channel.id))]
+
+
+@router.patch("/channels/{channel_id}")
+def update_channel(channel_id: int, routing: Routing, db: Session = Depends(get_db)) -> dict[str, str | int]:
+    row = db.get(Channel, channel_id, with_for_update=True)
+    if row is None:
+        raise HTTPException(404, "Unknown channel")
+    previous = row.encrypted
+    dest = decode(row).model_copy(update=routing.model_dump())
+    from sqlalchemy import update
+
+    updated_id = db.scalar(
+        update(Channel)
+        .where(Channel.id == channel_id, Channel.encrypted == previous)
+        .values(encrypted=cipher().encrypt(dest.model_dump_json().encode()).decode())
+        .returning(Channel.id)
+    )
+    if updated_id is None:
+        raise HTTPException(409, "Reload channel settings")
+    db.commit()
+    db.refresh(row)
+    return route_info(row)
+
+
+@router.post("/channels/{channel_id}/test")
+def test_channel(channel_id: int, db: Session = Depends(get_db)) -> dict[str, bool]:
+    _limit("channel-test", 5, db)
+    row = db.get(Channel, channel_id)
+    if row is None:
+        raise HTTPException(404, "Unknown channel")
+    dest = decode(row)
+    db.rollback()
+    try:
+        send(dest, "PulseWatch test notification")
+    except Exception:
+        raise HTTPException(502, "Test delivery failed") from None
+    return {"sent": True}
+
+
+@router.post("/channels")
+@router.put("/channels/{channel_id}")
+def save_destination(
+    dest: Destination, channel_id: int | None = None, db: Session = Depends(get_db)
+) -> dict[str, str | int]:
+    try:
+        dest.validate_route()
+    except (ValueError, ChannelError):
+        raise HTTPException(422, "Invalid channel settings") from None
+    rows = list(db.scalars(select(Channel).order_by(Channel.id).with_for_update()))
+    row = next((c for c in rows if c.id == channel_id), None)
+    if channel_id is not None and not row:
+        raise HTTPException(404, "Channel not found")
+    if any(c is not row and decode(c).identity() == dest.identity() for c in rows):
+        raise HTTPException(409, "Duplicate channel")
+    if row is None:
+        row = Channel()
+        db.add(row)
+    elif decode(row).identity() != dest.identity() or decode(row).kind != dest.kind:
+        raise HTTPException(409, "Keep the channel name and type or create a new channel")
+    row.key = dest.name or None
+    row.encrypted = cipher().encrypt(dest.model_dump_json().encode()).decode()
+    db.commit()
+    return route_info(row)
+
+
+@router.delete("/channels/{channel_id}", status_code=204)
+def remove_destination(channel_id: int, db: Session = Depends(get_db)):
+    row = db.get(Channel, channel_id, with_for_update=True)
+    if not row:
+        raise HTTPException(404, "Channel not found")
+    if row.key and row.key == settings.subscription_channel:
+        raise HTTPException(409, "Change the subscription channel first")
+    if db.scalar(
+        select(Delivery.id).where(
+            Delivery.channel == channel_id, Delivery.finished.is_(False), Delivery.failed.is_(False)
+        )
+    ):
+        raise HTTPException(409, "Channel has pending deliveries")
+    db.execute(update(Delivery).where(Delivery.channel == channel_id).values(original_channel=channel_id))
+    db.delete(row)
+    db.commit()
 
 
 def configure(data: str) -> None:
@@ -187,7 +352,9 @@ def _body(monitor: Monitor, kind: str, severity: str, incident_id: int | None, o
 def transition(
     db: Session, monitor: Monitor, kind: str, severity: str, incident_id: int | None = None, reason: str = ""
 ) -> None:
-    db.add(Event(monitor_id=monitor.id, kind=kind, severity=severity))
+    db.add(
+        Event(monitor_id=monitor.id, kind=kind, severity=severity, incident_id=incident_id, explanation=reason[:500])
+    )
     now = time.time()
     alert = db.get(Alert, incident_id) if incident_id is not None else None
     started = alert.created_at if alert else None
@@ -280,6 +447,8 @@ def send(d: Destination, text: str) -> None:
         msg["Subject"] = "PulseWatch incident"
         msg["From"] = d.sender
         msg["To"] = d.recipient
+        if d._delivery_key:
+            msg["Message-ID"] = f"<{d._delivery_key}@pulsewatch.invalid>"
         msg.set_content(text)
         ctx = ssl.create_default_context()
         transport = (
@@ -296,6 +465,28 @@ def send(d: Destination, text: str) -> None:
         return
     url = d.url
     payload: dict[str, object] = {"text": text}
+    if d.kind == "teams":
+        payload = {
+            "type": "message",
+            "attachments": [
+                {
+                    "contentType": "application/vnd.microsoft.card.adaptive",
+                    "content": {
+                        "type": "AdaptiveCard",
+                        "version": "1.2",
+                        "body": [{"type": "TextBlock", "wrap": True, "text": text}],
+                    },
+                }
+            ],
+        }
+    if d.kind == "pagerduty":
+        d.validate_route()
+        url = "https://events.pagerduty.com/v2/enqueue"
+        payload = {"routing_key": d.token, "event_action": d._action}
+        if d._incident:
+            payload["dedup_key"] = d._incident
+        if d._action == "trigger":
+            payload["payload"] = {"summary": text[:1024], "source": "PulseWatch", "severity": d._level}
     if d.kind == "telegram":
         url = f"https://api.telegram.org/bot{d.token}/sendMessage"
         payload["chat_id"] = d.chat_id
@@ -303,9 +494,21 @@ def send(d: Destination, text: str) -> None:
         payload = {"content": text, "allowed_mentions": {"parse": []}}
     if d.kind == "slack":
         payload = {"text": text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")}
+    if d.kind != "email":
+        _validate_public_url(url)
     if not url.startswith("https://"):
         raise ChannelError("Use HTTPS")
     headers = {"Idempotency-Key": d._delivery_key} if d.kind == "webhook" and d._delivery_key else {}
+    if d.kind in ("gotify", "ntfy"):
+        d.validate_route()
+        if d.token:
+            headers["Authorization"] = f"Bearer {d.token}"
+        if d.kind == "gotify":
+            payload = {"title": "PulseWatch", "message": text}
+        else:
+            with network_deadline(8):
+                http_client().post(url, content=text.encode(), timeout=8, headers=headers).raise_for_status()
+            return
     with network_deadline(8):
         http_client().post(url, json=payload, timeout=8, headers=headers).raise_for_status()
 
@@ -322,7 +525,13 @@ def retry_delay(exc: Exception, attempt: int) -> float:
         value = exc.response.headers.get("Retry-After")
         if value:
             try:
-                seconds = float(value) if value.isdecimal() else parsedate_to_datetime(value).timestamp() - time.time()
+                try:
+                    seconds = float(value)
+                    if not math.isfinite(seconds):
+                        raise ValueError
+                except ValueError:
+                    seconds = parsedate_to_datetime(value).timestamp() - time.time()
+                seconds = min(3600.0, max(0.0, seconds))
                 delay = max(delay, seconds)
             except (ValueError, TypeError, OverflowError, OSError):
                 pass
@@ -346,8 +555,8 @@ def _reminder(item: Delivery, monitor: Monitor) -> None:
         )
 
 
-def _attempt(item: Delivery, channel: Channel, monitor: Monitor) -> None:
-    dest = decode(channel)
+def _attempt(item: Delivery, channel: Channel, monitor: Monitor, dest: Destination | None = None) -> None:
+    dest = dest or decode(channel)
     if dest.min_severity == "critical" and item.severity == "warning":
         item.finished = True
         item.kind = "filtered"
@@ -365,6 +574,10 @@ def _attempt(item: Delivery, channel: Channel, monitor: Monitor) -> None:
             item.due = deadline
             return
     dest._delivery_key = item.delivery_key
+    if dest.kind == "pagerduty":
+        dest._incident = f"pulsewatch-{monitor.id}-{item.incident_id or item.opened_at}"
+        dest._action = "resolve" if item.kind in {"closed", "summary"} else "trigger"
+        dest._level = item.severity
     send(dest, item.body)
     item.delivery_key = None
     item.retry_started = None
@@ -408,23 +621,68 @@ def _deliver(ident: int) -> int:
             item.last_error = "MissingChannelOrMonitor"
             db.commit()
             return 1
+        try:
+            dest = decode(channel)
+            dest.validate_route()
+        except Exception:
+            item.failed = True
+            item.attempts += 1
+            item.last_error = "InvalidChannelConfiguration"
+            item.due = time.time()
+            db.commit()
+            return 1
+        item.timeline = [*(item.timeline or [])[-29:], {"at": time.time(), "state": "claimed"}]
         db.commit()
     failed = 0
     try:
-        _attempt(item, channel, monitor)
+        _attempt(item, channel, monitor, dest)
     except Exception as exc:
-        item.last_error = _error(exc)
-        item.attempts += 1
-        now = time.time()
-        item.retry_started = item.retry_started or now
-        until = item.retry_started + 86400
-        delay = retry_delay(exc, item.attempts)
-        item.failed = item.attempts >= settings.delivery_max_attempts or now >= until or delay > 86400
-        item.due = min(until, now + delay)
-        logger.warning(
-            "Delivery %d channel %d attempt %d failed (%s)", ident, item.channel, item.attempts, item.last_error
-        )
-        failed = 1
+        if isinstance(exc, ChannelError):
+            item.failed = True
+            item.attempts += 1
+            item.last_error = "InvalidChannelConfiguration"
+            item.due = time.time()
+            failed = 1
+            logger.warning("Delivery %d channel %d has invalid channel configuration", ident, item.channel)
+        else:
+            item.last_error = _error(exc)
+            item.attempts += 1
+            now = time.time()
+            item.retry_started = item.retry_started or now
+            until = item.retry_started + 86400
+            delay = retry_delay(exc, item.attempts)
+            permanent = isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in {
+                400,
+                401,
+                403,
+                404,
+                410,
+            }
+            item.failed = permanent or item.attempts >= settings.delivery_max_attempts or now >= until
+            item.due = min(until, now + delay)
+            failed = 1
+            logger.warning(
+                "Delivery %d channel %d attempt %d failed (%s)", ident, item.channel, item.attempts, item.last_error
+            )
+    state = (
+        "failed"
+        if item.failed
+        else "retry"
+        if failed
+        else "deferred"
+        if item.deferred
+        else "accepted"
+        if not item.delivery_key and item.sent_at
+        else "skipped"
+        if item.finished
+        else "scheduled"
+    )
+    entry = {
+        "at": time.time(),
+        "state": state,
+        "error": item.last_error if failed else "",
+        "next": None if item.failed or item.finished else item.due,
+    }
     with SessionLocal() as db:
         result = db.execute(
             update(Delivery)
@@ -441,6 +699,7 @@ def _deliver(ident: int) -> int:
                 retry_started=item.retry_started,
                 deferred=item.deferred,
                 delivery_key=item.delivery_key,
+                timeline=[*(item.timeline or [])[-29:], entry],
             )
         )
         if not cast(CursorResult, result).rowcount and not failed and item.sent_at is not None:

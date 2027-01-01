@@ -8,6 +8,7 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     cd "$trial"
     python3 quickstart.py
     if python3 quickstart.py; then echo "Unexpected second initialization"; exit 1; fi
+    python3 .github/compose_recovery.py --disposable
     docker compose down
   )
 fi

@@ -1,0 +1,11 @@
+/* Keep the paper and instrument palettes separate. */
+:root[data-theme="Dark"]{
+ color-scheme:dark; --paper:#191c1e;--paper-2:#22262a;--card:#25292d;
+ --ink:#faf7f0;--ink-2:#e1ded7;--muted:#b9b8b0;--rule:#555b60;--rule-2:#35393c;
+ --signal:#ff996f;--signal-bg:#432b22;--ok:#7bdfb1;--ok-bg:#16392f;
+ --warn:#ffcc70;--warn-bg:#483721
+}
+[data-theme="Dark"] .hero::after{background:linear-gradient(transparent,var(--paper) 96%)}
+[data-theme="Dark"] .btn.signal,.con .btn.signal:hover{background:#b3380b;border-color:#ff996f;color:white}
+[data-theme="Dark"] .btn.primary:hover{background:#ddd8cc}
+[data-theme="Dark"] .brand svg{outline:1px solid var(--rule);border-radius:5px}

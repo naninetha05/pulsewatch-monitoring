@@ -12,7 +12,9 @@ Timestamp = Annotated[datetime, AfterValidator(as_utc)]
 
 
 class MonitorOptions(BaseModel):
-    probe_kind: Literal["http", "tcp", "dns", "tls", "domain", "heartbeat", "icmp"] | None = None
+    group_name: str | None = Field(default=None, max_length=60)
+    tags: list[Annotated[str, Field(min_length=1, max_length=40)]] | None = Field(default=None, max_length=20)
+    probe_kind: Literal["http", "tcp", "dns", "tls", "domain", "heartbeat", "icmp", "docker", "websocket"] | None = None
     slow_ms: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     grace_seconds: int | None = Field(default=None, ge=0, le=2678400)
 

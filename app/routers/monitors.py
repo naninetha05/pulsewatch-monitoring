@@ -4,6 +4,7 @@ from datetime import timedelta, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, exists, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -23,6 +24,83 @@ def _get_monitor(db: Session, monitor_id: int) -> models.Monitor:
     if monitor is None:
         raise HTTPException(status_code=404, detail="Monitor not found")
     return monitor
+
+
+class Batch(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=500)
+    enabled: bool | None = None
+    group_name: str | None = Field(default=None, max_length=60)
+    tags: list[Annotated[str, Field(min_length=1, max_length=40)]] | None = Field(default=None, max_length=20)
+
+
+@router.post("/monitor-batch")
+def batch(body: Batch, db: Session = Depends(get_db)) -> dict[str, int]:
+    rows = list(
+        db.scalars(
+            select(models.Monitor).where(models.Monitor.id.in_(body.ids)).order_by(models.Monitor.id).with_for_update()
+        )
+    )
+    if len(rows) != len(set(body.ids)):
+        raise HTTPException(404, "Monitor not found")
+    for row in rows:
+        if body.enabled is not None:
+            db.execute(delete(models.Lease).where(models.Lease.key == f"monitor:{row.id}"))
+            row.enabled = body.enabled
+            if not row.enabled:
+                incidents.change(db, row, None, "monitor disabled")
+        if body.group_name is not None:
+            row.group_name = body.group_name
+        if body.tags is not None:
+            row.tags = body.tags
+    models.bump_status(db)
+    db.commit()
+    return {"updated": len(rows)}
+
+
+@router.get("/admin/policy-preview/{mid}", dependencies=[Depends(require_admin)])
+def policy_preview(mid: int, db: Session = Depends(get_db)) -> dict:
+    from urllib.parse import urlsplit
+
+    from app.probes import Policy
+    from app.worker import approved_url, validate_policy
+
+    monitor = _get_monitor(db, mid)
+    try:
+        target = approved_url(monitor.target_url)
+        if urlsplit(target).query:
+            raise ValueError()
+        policy = Policy.model_validate({"kind": monitor.probe_kind or "http"})
+        validate_policy(target, policy)
+    except ValueError:
+        raise HTTPException(
+            422, "Review this target manually. Credentials, query strings or unsafe settings cannot be exported."
+        ) from None
+    return {target: {"kind": policy.kind}}
+
+
+@router.get("/admin/monitor-config", dependencies=[Depends(require_admin)])
+def export_config(db: Session = Depends(get_db)) -> list[schemas.MonitorCreate]:
+    return [
+        schemas.MonitorCreate.model_validate(m, from_attributes=True)
+        for m in db.scalars(select(models.Monitor).order_by(models.Monitor.id))
+    ]
+
+
+@router.post("/admin/monitor-config", dependencies=[Depends(require_admin)])
+def import_config(body: list[schemas.MonitorCreate], db: Session = Depends(get_db)) -> dict[str, int]:
+    names = {m.name for m in body}
+    if not 1 <= len(body) <= 500:
+        raise HTTPException(422, "Import 1 to 500 monitors")
+    if len(names) != len(body) or db.scalar(select(models.Monitor.id).where(models.Monitor.name.in_(names))):
+        raise HTTPException(409, "Duplicate monitor name. Nothing imported.")
+    for item in body:
+        db.add(models.Monitor(**item.model_dump(mode="json")))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Unable to import monitors") from None
+    return {"created": len(body)}
 
 
 @router.post("/monitors", response_model=schemas.MonitorOut, status_code=201)
@@ -102,7 +180,7 @@ def update_monitor(monitor_id: int, payload: schemas.MonitorUpdate, db: Session 
 def delete_monitor(monitor_id: int, db: Session = Depends(get_db)):
 
     _get_monitor(db, monitor_id)
-    if monitor_id in settings.public_ids:
+    if monitor_id in settings.public_ids or any(monitor_id in page.ids for page in settings.public_pages.values()):
         raise HTTPException(409, "Remove the public status ID before deleting this monitor")
     for model in (models.Event, models.Maintenance, models.Delivery, models.Hourly, models.Alert, models.Metric):
         db.execute(delete(model).where(model.monitor_id == monitor_id))

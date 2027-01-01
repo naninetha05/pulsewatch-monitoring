@@ -1,0 +1,21 @@
+services:
+  init:
+    image: python:3.13-alpine
+    network_mode: none
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    working_dir: /project
+    volumes:
+      - .:/project
+    command:
+      - python
+      - -B
+      - -c
+      - |
+        from quickstart import ROOT, initialize
+        path = ROOT / ".env"
+        try:
+            initialize(path)
+        except FileExistsError:
+            raise SystemExit("Existing .env preserved. Restart with docker compose up -d.")
+        print("Configuration ready. Run docker compose up --build -d --wait")

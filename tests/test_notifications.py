@@ -34,6 +34,25 @@ def service(client, monkeypatch):
     return post
 
 
+def test_manage_channels(client, service, monkeypatch):
+    notify.configure(json.dumps([HOOK]))
+    root = "/api/v1/admin/channels"
+    listing = client.get(root)
+    assert URL not in listing.text
+    path = root + "/" + str(listing.json()[0]["id"])
+    updated = client.patch(path, json={"min_severity": "critical", "repeat_minutes": 15})
+    assert updated.json()["repeat_minutes"] == 15 and URL not in updated.text
+    assert client.get(root).json()[0]["min_severity"] == "critical"
+    assert client.patch(path, json={"url": URL}).status_code == 422
+    send = Mock()
+    monkeypatch.setattr(notify, "send", send)
+    assert client.post(path + "/test").json() == {"sent": True}
+    assert send.call_args.args[0].url == URL
+    send.side_effect = RuntimeError(URL)
+    failed = client.post(path + "/test")
+    assert failed.status_code == 502 and URL not in failed.text
+
+
 def test_failure_cap_and_redaction(client, service, monkeypatch, caplog):
     notify.configure(json.dumps([HOOK]))
     service()
@@ -41,17 +60,14 @@ def test_failure_cap_and_redaction(client, service, monkeypatch, caplog):
     response = httpx.Response(404, request=httpx.Request("POST", URL))
     post = Mock(return_value=response)
     monkeypatch.setattr(httpx.Client, "post", post)
-    for attempt in (1, 2):
-        assert notify.dispatch() == 1
-        with SessionLocal() as db:
-            row = db.query(Delivery).one()
-            assert row.last_error == "HTTP_404"
-            assert row.attempts == attempt and row.failed == (attempt == 2)
-            assert row.due > time.time()
-            row.due = 0
-            db.commit()
+    assert notify.dispatch() == 1
+    with SessionLocal() as db:
+        row = db.query(Delivery).one()
+        assert row.last_error == "HTTP_404"
+        assert row.attempts == 1 and row.failed
+        assert row.due > time.time()
     assert notify.dispatch() == 0
-    assert post.call_count == 2
+    assert post.call_count == 1
     path = "/api/v1/admin/deliveries"
     info = client.get(path + "?failed=true")
     assert info.json()[0]["last_error"] == "HTTP_404"
@@ -125,6 +141,65 @@ def test_close_during_delivery(service, monkeypatch):
     assert notify.dispatch() == 0
     assert send.call_count == 2
     assert send.call_args.args[1].startswith("Closed")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1/hook",
+        "https://127.0.0.1/hook",
+        "https://10.0.0.1/hook",
+        "https://169.254.169.254/latest/meta-data",
+        "https://[::1]/hook",
+        "https://localhost/hook",
+    ],
+)
+def test_notification_url_validation_rejects_internal_destinations(url):
+    with pytest.raises(notify.ChannelError):
+        notify.Destination(kind="webhook", url=url).validate_route()
+
+
+def test_notification_url_validation_rejects_private_dns(monkeypatch):
+    monkeypatch.setattr(
+        notify.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [
+            (notify.socket.AF_INET, notify.socket.SOCK_STREAM, 6, "", ("10.20.30.40", 443))
+        ],
+    )
+    with pytest.raises(notify.ChannelError):
+        notify.Destination(kind="webhook", url="https://hooks.internal.example/hook").validate_route()
+
+
+def test_notification_url_validation_accepts_public_ip():
+    notify.Destination(kind="webhook", url="https://8.8.8.8/hook").validate_route()
+
+
+def test_retry_after_is_capped(monkeypatch):
+    response = httpx.Response(
+        429,
+        headers={"Retry-After": "86400"},
+        request=httpx.Request("POST", "https://alerts.example"),
+    )
+    with pytest.raises(httpx.HTTPStatusError) as info:
+        response.raise_for_status()
+    assert notify.retry_delay(info.value, 1) == 3600
+
+
+def test_invalid_channel_configuration_fails_without_retry(service, monkeypatch):
+    notify.configure(json.dumps([HOOK]))
+    service()
+    post = Mock()
+    monkeypatch.setattr(httpx.Client, "post", post)
+    with SessionLocal.begin() as db:
+        channel = db.query(Channel).one()
+        channel.encrypted = "not-valid-encrypted-data"
+    assert notify.dispatch() == 1
+    post.assert_not_called()
+    with SessionLocal() as db:
+        row = db.query(Delivery).one()
+        assert row.failed
+        assert row.last_error == "InvalidChannelConfiguration"
 
 
 def test_starttls(monkeypatch):
