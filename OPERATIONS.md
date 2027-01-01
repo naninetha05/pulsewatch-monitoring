@@ -232,101 +232,65 @@ select **Refresh** and find the printed monitor name in **Incident timeline**.
 Expect `critical closed` above `critical opened`, with no open incident for
 that monitor. Stop the API when you are done.
 
-### Heartbeat sender in linux shell
+### Rehearse with linux commands
 
-This script reads the API key from .env, creates a disposable heartbeat monitor,
-and posts a successful heartbeat
+- **API key**
+    ```bash
+    API_KEY=$(grep -E "^PULSEWATCH_API_KEY=" .env | cut -d '=' -f2-)
+    ```
+- **Create Disposable Heartbeat Monitor**
+    ```bash
+    curl -X POST \
+    -H "X-API-Key: ${API_KEY}" \
+    -H "Content-Type: application/json" \
+    -d '{
+        "name": "Heartbeat-Test",
+        "target_url": "https://heartbeat.pulsewatch",
+        "probe_kind": "heartbeat",
+        "interval_seconds": 60
+    }' \
+    "http://localhost:8000/api/v1/monitors"
+    ```
 
-Monitor will fail after 2 minutes (120 seconds) without a heartbeat.
+    **Response:** `HTTP 201` (Created) with JSON containing monitor ID
 
-Expected HTTP Status Codes:
-- Monitor creation: 201 (Created)
-- Heartbeat posting: 201 (Created)
+- **Get List of Monitors (to find ID)**
 
-Dashboard Verification:
-1. Open http://localhost:8000/ in your browser
-2. Find the monitor named 'Heartbeat-Test-<timestamp>' in the monitors list
-3. The monitor status should show as 'Healthy' or 'Waiting'
-4. Click on the monitor to see the heartbeat in the timeline
+    ```bash
+    curl -H "X-API-Key: ${API_KEY}" "http://localhost:8000/api/v1/monitors"
+    ```
 
-Monitor Type: heartbeat
-- Worker won't auto-check this monitor
-- Must be manually triggered by calling the API
-- Interval: 60 seconds (for testing)
-- Deadline: 60 + 60 = 120 seconds (2 minutes) without heartbeat before failure
+    **Response:** JSON array with all monitors and their IDs
 
-Troubleshooting:
-- Monitor will fail after 2 minutes without a heartbeat
-- Call this script again to reset the heartbeat timer
-- To simulate failure: post status_code: 500 instead of 200
+- **Send Successful Heartbeat (HTTP 200)**
 
-```sh
-echo "- - - - - - - - - - - - - - - - - - - - - - - -"
+    ```bash
+    curl -X POST \
+    -H "X-API-Key: ${API_KEY}" \
+    -H "Content-Type: application/json" \
+    -d '{"status_code":200,"latency_ms":0}' \
+    "http://localhost:8000/api/v1/monitors/MONITOR_ID/metrics"
+    ```
 
-set -euo pipefail
+    **Response:** `HTTP 201` (Created) - monitor marked as healthy
 
-# Read API key from .env file in current directory
-API_KEY=$(grep -E "^PULSEWATCH_API_KEY=" .env | cut -d '=' -f2-)
-MONITOR_NAME="Heartbeat-Test-$(date +%s)"
+    **Note:** Replace `MONITOR_ID` with actual ID in url 
 
-if [ -z "$API_KEY" ]; then
-    echo "ERROR: PULSEWATCH_API_KEY not found in .env file"
-    exit 1
-fi
+- **Send Failed Heartbeat (HTTP 500)**
 
-# Create a new heartbeat monitor (worker won't auto-check heartbeat monitors)
-echo "Creating disposable heartbeat monitor..."
-RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST \
-  -H "X-API-Key: ${API_KEY}" \
-  -H "Content-Type: application/json" \
-  -d "{\"name\":\"${MONITOR_NAME}\",\"target_url\":\"https://heartbeat.pulsewatch\",\"probe_kind\":\"heartbeat\",\"interval_seconds\":60}" \
-  "http://localhost:8000/api/v1/monitors")
-
-HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
-MONITOR_JSON=$(echo "$RESPONSE" | head -n -1)
-
-if [ "$HTTP_CODE" != "201" ]; then
-    echo "ERROR: Failed to create monitor. Expected 201, got ${HTTP_CODE}"
-    echo "Response: ${MONITOR_JSON}"
-    exit 1
-fi
-
-MONITOR_ID=$(echo "$MONITOR_JSON" | python -c "import sys, json; print(json.load(sys.stdin)['id'])")
-echo "Created monitor: ${MONITOR_NAME} (ID: ${MONITOR_ID})"
-
-# Post successful heartbeat
-echo "Posting successful heartbeat (status_code: 200, latency_ms: 0)..."
-HTTP_CODE=$(curl -sS -w "%{http_code}" -X POST \
-  -H "X-API-Key: ${API_KEY}" \
-  -H "Content-Type: application/json" \
-  -d '{"status_code":200,"latency_ms":0}' \
-  "http://localhost:8000/api/v1/monitors/${MONITOR_ID}/metrics" -o /dev/null)
-
-if [ "$HTTP_CODE" != "201" ]; then
-    echo "ERROR: Heartbeat failed. Expected 201, got ${HTTP_CODE}"
-    exit 1
-fi
-
-echo "SUCCESS: Heartbeat posted for monitor '${MONITOR_NAME}' (ID: ${MONITOR_ID})"
-```
-
-#### Getting monitor id list
-```sh
-API_KEY=$(grep -E "^PULSEWATCH_API_KEY=" .env | cut -d '=' -f2-)
-curl -sS -H "X-API-Key: ${API_KEY}" "http://localhost:8000/api/v1/monitors" | python -c "import sys, json; [print(f\"{m['id']}: {m['name']}\") for m in json.load(sys.stdin)]"
-
-```
-
-#### Post failed heartbeat (status_code 500)
-```sh
-API_KEY=$(grep -E "^PULSEWATCH_API_KEY=" .env | cut -d '=' -f2-)
-
-curl -sS -w "%{http_code}" -X POST \
+    ```bash
+    curl -X POST \
     -H "X-API-Key: ${API_KEY}" \
     -H "Content-Type: application/json" \
     -d '{"status_code":500,"latency_ms":0}' \
-    "http://localhost:8000/api/v1/monitors/${MONITOR_ID}/metrics"
-```
+    "http://localhost:8000/api/v1/monitors/MONITOR_ID/metrics"
+    ```
+
+    **Response:** `HTTP 201` (Created) - failure recorded
+
+    **Result:** Monitor shows as Down after 2 minutes
+    
+    **Note:** Replace `MONITOR_ID` with actual ID in url 
 
 ## Incidents and notification channels
 
