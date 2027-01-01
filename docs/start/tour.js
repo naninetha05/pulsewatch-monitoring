@@ -1,5 +1,21 @@
 (() => {
   const el = id => document.getElementById(id);
+  // Avoid starting a second dashboard and its chart timers during first paint.
+  const frame = document.querySelector(".preview iframe");
+  function loadDemo() {
+    if (!frame.hasAttribute("src")) frame.src = frame.dataset.src;
+  }
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect();
+        loadDemo();
+      }
+    }, {rootMargin: "240px"});
+    observer.observe(frame);
+    frame.addEventListener("focus", loadDemo, {once:true});
+  } else loadDemo();
+
   let name, limit, streak, open, checks;
   el("lab").onsubmit = e => {
     e.preventDefault();

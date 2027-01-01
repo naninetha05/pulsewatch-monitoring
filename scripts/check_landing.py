@@ -23,6 +23,7 @@ with sync_playwright() as runtime:
         print("layout", width, flush=True)
         if width not in (390, 1440):
             continue
+        get("iframe").scroll_into_view_if_needed()
         frame = page.frame_locator("iframe")
         frame.locator("#simulate").click()
         expect(frame.locator("#simulate")).to_contain_text("Restore")
