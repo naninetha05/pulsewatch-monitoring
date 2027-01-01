@@ -245,8 +245,11 @@ if [ -z "$API_KEY" ]; then
     exit 1
 fi
 
-# Get first monitor ID from API
-MONITOR_ID=$(curl -sS -H "X-API-Key: ${API_KEY}" "http://localhost:8000/api/v1/monitors" | python -c "import sys, json; monitors = json.load(sys.stdin); print(monitors[0]['id'] if monitors else '')" 2>/dev/null)
+# Get first monitor ID and name from API
+MONITOR_JSON=$(curl -sS -H "X-API-Key: ${API_KEY}" "http://localhost:8000/api/v1/monitors" | python -c "import sys, json; monitors = json.load(sys.stdin); m = monitors[0] if monitors else None; print(f'{m[\"id\"]}|{m[\"name\"]}' if m else '')" 2>/dev/null)
+
+MONITOR_ID=$(echo "$MONITOR_JSON" | cut -d '|' -f1)
+MONITOR_NAME=$(echo "$MONITOR_JSON" | cut -d '|' -f2-)
 
 if [ -z "$MONITOR_ID" ]; then
     echo "Error: No monitors found. Create a monitor first."
@@ -262,13 +265,14 @@ HTTP_CODE=$(curl -sS -w "%{http_code}" -X POST \
   "http://localhost:8000/api/v1/monitors/${MONITOR_ID}/metrics" -o /dev/null)
 
 if [ "$HTTP_CODE" != "201" ]; then
-    echo "Error: Monitor heartbeat failed. Expected 201, got ${HTTP_CODE}"
+    echo "Error: Monitor heartbeat failed for '${MONITOR_NAME}' (ID: ${MONITOR_ID}). Expected 201, got ${HTTP_CODE}"
     read -p "Press Enter to exit..."
     exit 1
 fi
 
-echo "Heartbeat posted successfully for monitor ${MONITOR_ID}"
+echo "Heartbeat posted successfully for '${MONITOR_NAME}' (ID: ${MONITOR_ID})"
 read -p "Press Enter to exit..."
+
 ```
 ## Incidents and notification channels
 
