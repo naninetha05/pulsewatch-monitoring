@@ -232,47 +232,43 @@ select **Refresh** and find the printed monitor name in **Incident timeline**.
 Expect `critical closed` above `critical opened`, with no open incident for
 that monitor. Stop the API when you are done.
 
-### Using linux command
+### Heartbeat sender in linux shell
 ```sh
-#!/bin/bash
+echo "- - - - - - - - - - - - - - - - - - - - - - - -"
 
-# Read API key from .env file
+set -euo pipefail
+
+# Read API key from .env file in current directory
 API_KEY=$(grep -E "^PULSEWATCH_API_KEY=" .env | cut -d '=' -f2-)
+MONITOR_NAME="Heartbeat-Test-$(date +%s)"
 
 if [ -z "$API_KEY" ]; then
-    echo "Error: PULSEWATCH_API_KEY not found in .env file"
-    read -p "Press Enter to exit..."
+    echo "ERROR: PULSEWATCH_API_KEY not found in .env file"
     exit 1
 fi
 
-# Create a new heartbeat monitor (worker won't automatically check heartbeat monitors)
-HTTP_RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST \
+# Create a new heartbeat monitor (worker won't auto-check heartbeat monitors)
+echo "Creating disposable heartbeat monitor..."
+RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST \
   -H "X-API-Key: ${API_KEY}" \
   -H "Content-Type: application/json" \
-  -d '{"name":"Manual Heartbeat Monitor","target_url":"https://heartbeat.pulsewatch","probe_kind":"heartbeat","interval_seconds":86400}' \
+  -d "{\"name\":\"${MONITOR_NAME}\",\"target_url\":\"https://heartbeat.pulsewatch\",\"probe_kind\":\"heartbeat\",\"interval_seconds\":60}" \
   "http://localhost:8000/api/v1/monitors")
 
-HTTP_CODE=$(echo "$HTTP_RESPONSE" | tail -n1)
-MONITOR_JSON=$(echo "$HTTP_RESPONSE" | head -n -1)
+HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+MONITOR_JSON=$(echo "$RESPONSE" | head -n -1)
 
 if [ "$HTTP_CODE" != "201" ]; then
-    echo "Error: Failed to create monitor. Expected 201, got ${HTTP_CODE}"
-    echo "Response: $MONITOR_JSON"
-    read -p "Press Enter to exit..."
+    echo "ERROR: Failed to create monitor. Expected 201, got ${HTTP_CODE}"
+    echo "Response: ${MONITOR_JSON}"
     exit 1
 fi
 
 MONITOR_ID=$(echo "$MONITOR_JSON" | python -c "import sys, json; print(json.load(sys.stdin)['id'])")
-MONITOR_NAME=$(echo "$MONITOR_JSON" | python -c "import sys, json; print(json.load(sys.stdin)['name'])")
+echo "Created monitor: ${MONITOR_NAME} (ID: ${MONITOR_ID})"
 
-echo "Created monitor '${MONITOR_NAME}' with ID: ${MONITOR_ID}"
-echo ""
-echo "This is a heartbeat monitor - the worker will NOT automatically check it."
-echo "You must call the heartbeat endpoint manually to mark it as healthy."
-echo "If you don't call it within the grace period, it will fail."
-echo ""
-
-# Post initial heartbeat to mark it as healthy
+# Post successful heartbeat
+echo "Posting successful heartbeat (status_code: 200, latency_ms: 0)..."
 HTTP_CODE=$(curl -sS -w "%{http_code}" -X POST \
   -H "X-API-Key: ${API_KEY}" \
   -H "Content-Type: application/json" \
@@ -280,18 +276,13 @@ HTTP_CODE=$(curl -sS -w "%{http_code}" -X POST \
   "http://localhost:8000/api/v1/monitors/${MONITOR_ID}/metrics" -o /dev/null)
 
 if [ "$HTTP_CODE" != "201" ]; then
-    echo "Error: Initial heartbeat failed. Status code: ${HTTP_CODE}"
-    read -p "Press Enter to exit..."
+    echo "ERROR: Heartbeat failed. Expected 201, got ${HTTP_CODE}"
     exit 1
 fi
 
-echo "Initial heartbeat successful."
-echo ""
-echo "To post heartbeats in the future, use:"
-echo "curl -X POST -H 'X-API-Key: ${API_KEY}' -H 'Content-Type: application/json' -d '{\"status_code\":200,\"latency_ms\":0}' \"http://localhost:8000/api/v1/monitors/${MONITOR_ID}/metrics\""
-echo ""
-read -p "Press Enter to exit..."
+echo "SUCCESS: Heartbeat posted for monitor '${MONITOR_NAME}' (ID: ${MONITOR_ID})"
 ```
+
 ## Incidents and notification channels
 
 PULSEWATCH_CONFIRMATIONS defaults to 2 consecutive unhealthy samples at any
