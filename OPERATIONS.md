@@ -254,13 +254,15 @@ if [ -z "$MONITOR_ID" ]; then
     exit 1
 fi
 
-# Post heartbeat to monitor
-if ! curl -fsS -X POST \
--H "X-API-Key: ${API_KEY}" \
--H "Content-Type: application/json" \
--d '{"status_code":200,"latency_ms":0}' \
-"http://localhost:8000/api/v1/monitors/${MONITOR_ID}/metrics" > /dev/null; then
-    echo "Error: Monitor heartbeat failed for monitor ${MONITOR_ID}"
+# Post heartbeat and check for 201 status code
+HTTP_CODE=$(curl -sS -w "%{http_code}" -X POST \
+  -H "X-API-Key: ${API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{"status_code":200,"latency_ms":0}' \
+  "http://localhost:8000/api/v1/monitors/${MONITOR_ID}/metrics" -o /dev/null)
+
+if [ "$HTTP_CODE" != "201" ]; then
+    echo "Error: Monitor heartbeat failed. Expected 201, got ${HTTP_CODE}"
     read -p "Press Enter to exit..."
     exit 1
 fi
