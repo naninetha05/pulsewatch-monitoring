@@ -455,6 +455,74 @@ select **Refresh** and find the printed monitor name in **Incident timeline**.
 Expect `critical closed` above `critical opened`, with no open incident for
 that monitor. Stop the API when you are done.
 
+### Rehearse with linux commands
+A few linux commands to test monitor behavior in the app, 
+it is **recommended** to refresh the page to see changes.
+- **API key** 
+    ```bash
+    API_KEY=$(grep -E "^PULSEWATCH_API_KEY=" .env | cut -d '=' -f2-)
+    ```
+    *Most commands need API_KEY
+- **Create Monitor**
+    ```bash
+    curl -X POST \
+    -H "X-API-Key: ${API_KEY}" \
+    -H "Content-Type: application/json" \
+    -d '{
+        "name": "Heartbeat-Test",
+        "target_url": "https://heartbeat.pulsewatch",
+        "probe_kind": "heartbeat",
+        "interval_seconds": 60
+    }' \
+    "http://localhost:8000/api/v1/monitors"
+    ```
+    *Response is `HTTP 201` (Created) with JSON containing monitor ID
+
+    *You can see a new monitor in the app `Waiting`
+
+    *Monitor will go stale depending on Intervals and Grace
+
+    *`"probe_kind": "heartbeat"` configures check type so that auto monitoring is off
+
+- **Get List of Monitors (to find ID)**
+
+    ```bash
+    curl -H "X-API-Key: ${API_KEY}" "http://localhost:8000/api/v1/monitors" | jq
+    ```
+
+- **Send Successful Heartbeat (HTTP 200)**
+
+    ```bash
+    curl -X POST \
+    -H "X-API-Key: ${API_KEY}" \
+    -H "Content-Type: application/json" \
+    -d '{"status_code":200,"latency_ms":0}' \
+    "http://localhost:8000/api/v1/monitors/MONITOR_ID/metrics"
+    ```
+
+    *Replace `MONITOR_ID` with actual ID in url 
+
+    *Response is `HTTP 201` (Created)
+
+    *In app, specified monitor either changes to `Up` or stays `Up`
+
+- **Send Failed Heartbeat (HTTP 503)**
+
+    ```bash
+    curl -X POST \
+    -H "X-API-Key: ${API_KEY}" \
+    -H "Content-Type: application/json" \
+    -d '{"status_code":503,"latency_ms":0}' \
+    "http://localhost:8000/api/v1/monitors/MONITOR_ID/metrics"
+    ```
+
+    *Replace `MONITOR_ID` with actual ID in url 
+
+    *Response is `HTTP 201` (Created) - failure recorded
+
+    *First 503 counts as one failure, a second one opens a critical incident
+    and a code 200 will close the critical incident
+
 ## Incidents and notification channels
 
 PULSEWATCH_CONFIRMATIONS defaults to 2 consecutive unhealthy samples at any
