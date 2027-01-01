@@ -169,7 +169,7 @@ Share proposals in [Ideas](https://github.com/naninetha05/pulsewatch-monitoring/
 
 ## Contributors
 
-[![Contributors to PulseWatch](https://contrib.rocks/image?repo=naninetha05/pulsewatch-monitoring)](https://github.com/naninetha05/pulsewatch-monitoring/graphs/contributors)
+Maintainer: [@naninetha05](https://github.com/naninetha05).
 
 Maintained by [@naninetha05](https://github.com/naninetha05).
 [See everyone credited in the GitHub contributors graph](https://github.com/naninetha05/pulsewatch-monitoring/graphs/contributors).
