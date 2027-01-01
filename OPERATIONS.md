@@ -233,12 +233,14 @@ Expect `critical closed` above `critical opened`, with no open incident for
 that monitor. Stop the API when you are done.
 
 ### Rehearse with linux commands
-
-- **API key**
+A few linux commands to test monitor behavior in the app, 
+it is **recommended** to refresh the page to see changes.
+- **API key** 
     ```bash
     API_KEY=$(grep -E "^PULSEWATCH_API_KEY=" .env | cut -d '=' -f2-)
     ```
-- **Create Disposable Heartbeat Monitor**
+    *Most commands need API_KEY
+- **Create Monitor**
     ```bash
     curl -X POST \
     -H "X-API-Key: ${API_KEY}" \
@@ -251,16 +253,19 @@ that monitor. Stop the API when you are done.
     }' \
     "http://localhost:8000/api/v1/monitors"
     ```
+    *Response is `HTTP 201` (Created) with JSON containing monitor ID
 
-    **Response:** `HTTP 201` (Created) with JSON containing monitor ID
+    *You can see a new monitor in the app `Waiting`
+
+    *Monitor will go stale depending on Intervals and Grace
+
+    *`"probe_kind": "heartbeat"` configures check type so that auto monitoring is off
 
 - **Get List of Monitors (to find ID)**
 
     ```bash
-    curl -H "X-API-Key: ${API_KEY}" "http://localhost:8000/api/v1/monitors"
+    curl -H "X-API-Key: ${API_KEY}" "http://localhost:8000/api/v1/monitors" | jq
     ```
-
-    **Response:** JSON array with all monitors and their IDs
 
 - **Send Successful Heartbeat (HTTP 200)**
 
@@ -272,25 +277,28 @@ that monitor. Stop the API when you are done.
     "http://localhost:8000/api/v1/monitors/MONITOR_ID/metrics"
     ```
 
-    **Response:** `HTTP 201` (Created) - monitor marked as healthy
+    *Replace `MONITOR_ID` with actual ID in url 
 
-    **Note:** Replace `MONITOR_ID` with actual ID in url 
+    *Response is `HTTP 201` (Created)
 
-- **Send Failed Heartbeat (HTTP 500)**
+    *In app, specified monitor either changes to `Up` or stays `Up`
+
+- **Send Failed Heartbeat (HTTP 503)**
 
     ```bash
     curl -X POST \
     -H "X-API-Key: ${API_KEY}" \
     -H "Content-Type: application/json" \
-    -d '{"status_code":500,"latency_ms":0}' \
+    -d '{"status_code":503,"latency_ms":0}' \
     "http://localhost:8000/api/v1/monitors/MONITOR_ID/metrics"
     ```
 
-    **Response:** `HTTP 201` (Created) - failure recorded
+    *Replace `MONITOR_ID` with actual ID in url 
 
-    **Result:** Monitor shows as Down after 2 minutes
-    
-    **Note:** Replace `MONITOR_ID` with actual ID in url 
+    *Response is `HTTP 201` (Created) - failure recorded
+
+    *First 503 counts as one failure, a second one opens a critical incident
+    and a code 200 will close the critical incident
 
 ## Incidents and notification channels
 
