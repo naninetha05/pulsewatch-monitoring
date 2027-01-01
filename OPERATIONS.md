@@ -233,6 +233,33 @@ Expect `critical closed` above `critical opened`, with no open incident for
 that monitor. Stop the API when you are done.
 
 ### Heartbeat sender in linux shell
+
+This script reads the API key from .env, creates a disposable heartbeat monitor,
+and posts a successful heartbeat
+
+Monitor will fail after 2 minutes (120 seconds) without a heartbeat.
+
+Expected HTTP Status Codes:
+- Monitor creation: 201 (Created)
+- Heartbeat posting: 201 (Created)
+
+Dashboard Verification:
+1. Open http://localhost:8000/ in your browser
+2. Find the monitor named 'Heartbeat-Test-<timestamp>' in the monitors list
+3. The monitor status should show as 'Healthy' or 'Waiting'
+4. Click on the monitor to see the heartbeat in the timeline
+
+Monitor Type: heartbeat
+- Worker won't auto-check this monitor
+- Must be manually triggered by calling the API
+- Interval: 60 seconds (for testing)
+- Deadline: 60 + 60 = 120 seconds (2 minutes) without heartbeat before failure
+
+Troubleshooting:
+- Monitor will fail after 2 minutes without a heartbeat
+- Call this script again to reset the heartbeat timer
+- To simulate failure: post status_code: 500 instead of 200
+
 ```sh
 echo "- - - - - - - - - - - - - - - - - - - - - - - -"
 
@@ -281,6 +308,24 @@ if [ "$HTTP_CODE" != "201" ]; then
 fi
 
 echo "SUCCESS: Heartbeat posted for monitor '${MONITOR_NAME}' (ID: ${MONITOR_ID})"
+```
+
+#### Getting monitor id list
+```sh
+API_KEY=$(grep -E "^PULSEWATCH_API_KEY=" .env | cut -d '=' -f2-)
+curl -sS -H "X-API-Key: ${API_KEY}" "http://localhost:8000/api/v1/monitors" | python -c "import sys, json; [print(f\"{m['id']}: {m['name']}\") for m in json.load(sys.stdin)]"
+
+```
+
+#### Post failed heartbeat (status_code 500)
+```sh
+API_KEY=$(grep -E "^PULSEWATCH_API_KEY=" .env | cut -d '=' -f2-)
+
+curl -sS -w "%{http_code}" -X POST \
+    -H "X-API-Key: ${API_KEY}" \
+    -H "Content-Type: application/json" \
+    -d '{"status_code":500,"latency_ms":0}' \
+    "http://localhost:8000/api/v1/monitors/${MONITOR_ID}/metrics"
 ```
 
 ## Incidents and notification channels
