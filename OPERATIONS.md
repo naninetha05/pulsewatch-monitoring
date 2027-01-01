@@ -245,19 +245,34 @@ if [ -z "$API_KEY" ]; then
     exit 1
 fi
 
-# Get first monitor ID and name from API
-MONITOR_JSON=$(curl -sS -H "X-API-Key: ${API_KEY}" "http://localhost:8000/api/v1/monitors" | python -c "import sys, json; monitors = json.load(sys.stdin); m = monitors[0] if monitors else None; print(f'{m[\"id\"]}|{m[\"name\"]}' if m else '')" 2>/dev/null)
+# Create a new heartbeat monitor (worker won't automatically check heartbeat monitors)
+HTTP_RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST \
+  -H "X-API-Key: ${API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Manual Heartbeat Monitor","target_url":"https://heartbeat.pulsewatch","probe_kind":"heartbeat","interval_seconds":86400}' \
+  "http://localhost:8000/api/v1/monitors")
 
-MONITOR_ID=$(echo "$MONITOR_JSON" | cut -d '|' -f1)
-MONITOR_NAME=$(echo "$MONITOR_JSON" | cut -d '|' -f2-)
+HTTP_CODE=$(echo "$HTTP_RESPONSE" | tail -n1)
+MONITOR_JSON=$(echo "$HTTP_RESPONSE" | head -n -1)
 
-if [ -z "$MONITOR_ID" ]; then
-    echo "Error: No monitors found. Create a monitor first."
+if [ "$HTTP_CODE" != "201" ]; then
+    echo "Error: Failed to create monitor. Expected 201, got ${HTTP_CODE}"
+    echo "Response: $MONITOR_JSON"
     read -p "Press Enter to exit..."
     exit 1
 fi
 
-# Post heartbeat and check for 201 status code
+MONITOR_ID=$(echo "$MONITOR_JSON" | python -c "import sys, json; print(json.load(sys.stdin)['id'])")
+MONITOR_NAME=$(echo "$MONITOR_JSON" | python -c "import sys, json; print(json.load(sys.stdin)['name'])")
+
+echo "Created monitor '${MONITOR_NAME}' with ID: ${MONITOR_ID}"
+echo ""
+echo "This is a heartbeat monitor - the worker will NOT automatically check it."
+echo "You must call the heartbeat endpoint manually to mark it as healthy."
+echo "If you don't call it within the grace period, it will fail."
+echo ""
+
+# Post initial heartbeat to mark it as healthy
 HTTP_CODE=$(curl -sS -w "%{http_code}" -X POST \
   -H "X-API-Key: ${API_KEY}" \
   -H "Content-Type: application/json" \
@@ -265,14 +280,17 @@ HTTP_CODE=$(curl -sS -w "%{http_code}" -X POST \
   "http://localhost:8000/api/v1/monitors/${MONITOR_ID}/metrics" -o /dev/null)
 
 if [ "$HTTP_CODE" != "201" ]; then
-    echo "Error: Monitor heartbeat failed for '${MONITOR_NAME}' (ID: ${MONITOR_ID}). Expected 201, got ${HTTP_CODE}"
+    echo "Error: Initial heartbeat failed. Status code: ${HTTP_CODE}"
     read -p "Press Enter to exit..."
     exit 1
 fi
 
-echo "Heartbeat posted successfully for '${MONITOR_NAME}' (ID: ${MONITOR_ID})"
+echo "Initial heartbeat successful."
+echo ""
+echo "To post heartbeats in the future, use:"
+echo "curl -X POST -H 'X-API-Key: ${API_KEY}' -H 'Content-Type: application/json' -d '{\"status_code\":200,\"latency_ms\":0}' \"http://localhost:8000/api/v1/monitors/${MONITOR_ID}/metrics\""
+echo ""
 read -p "Press Enter to exit..."
-
 ```
 ## Incidents and notification channels
 
