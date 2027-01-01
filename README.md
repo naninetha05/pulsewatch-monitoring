@@ -152,13 +152,8 @@ with at least five samples. RDAP only permits same-origin HTTPS redirects.
 
 ![Approved targets feed worker checks and external senders submit API samples. Storage feeds reporting and notification delivery.](docs/architecture.svg)
 
-## Choosing a monitoring tool
 
-| Project | A workflow to try |
-|---|---|
-| [PulseWatch](OPERATIONS.md) | Combine a Python API, external heartbeat senders and operator-approved probes. |
-| [Uptime Kuma](https://github.com/louislam/uptime-kuma#features) | Monitor ping and Docker containers, or host multiple status pages. |
-| [Prometheus Blackbox Exporter](https://github.com/prometheus/blackbox_exporter) | Collect HTTP, ICMP or gRPC probe metrics for Prometheus. |
+
 
 Read [Operations](OPERATIONS.md) for account roles, alert delivery, check policies,
 migration, reporting and monitoring limits. See [Contributing](CONTRIBUTING.md)
@@ -174,7 +169,7 @@ Share proposals in [Ideas](https://github.com/naninetha05/pulsewatch-monitoring/
 
 ## Contributors
 
-[![Contributors to PulseWatch](https://contrib.rocks/image?repo=naninetha05/pulsewatch-monitoring)](https://github.com/naninetha05/pulsewatch-monitoring/graphs/contributors)
+Maintainer: [@naninetha05](https://github.com/naninetha05).
 
 Maintained by [@naninetha05](https://github.com/naninetha05).
 [See everyone credited in the GitHub contributors graph](https://github.com/naninetha05/pulsewatch-monitoring/graphs/contributors).
