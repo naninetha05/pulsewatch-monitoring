@@ -15,8 +15,11 @@ fi
 export POSTGRES_PASSWORD=ci-ephemeral PULSEWATCH_API_KEY=ci-ephemeral-test-only-long PULSEWATCH_POLICY_FILE=./deploy/ci.json
 PULSEWATCH_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '/+' '_-')
 export PULSEWATCH_ENCRYPTION_KEY
+# The disposable TLS sink runs on loopback. Production must remain opt-in.
+PULSEWATCH_ALLOW_PRIVATE_NOTIFY=false docker compose config --format json | jq -e '[.services.api,.services.worker] | all(.environment.PULSEWATCH_ALLOW_PRIVATE_NOTIFY == "false")'
+export PULSEWATCH_ALLOW_PRIVATE_NOTIFY=true
 export PULSEWATCH_RETENTION_DAYS=80 PULSEWATCH_ALERT_LATENCY_MS=1275
-docker compose config --format json | jq -e '[.services.api,.services.worker] | all(.environment.PULSEWATCH_RETENTION_DAYS == "80" and .environment.PULSEWATCH_ALERT_LATENCY_MS == "1275")'
+docker compose config --format json | jq -e '[.services.api,.services.worker] | all(.environment.PULSEWATCH_ALLOW_PRIVATE_NOTIFY == "true" and .environment.PULSEWATCH_RETENTION_DAYS == "80" and .environment.PULSEWATCH_ALERT_LATENCY_MS == "1275")'
 docker compose build migrate
 tmp=$(mktemp -d)
 openssl req -x509 -nodes -newkey rsa:2048 -days 1 -keyout "$tmp/test.key" -out "$tmp/test.pem" -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1'

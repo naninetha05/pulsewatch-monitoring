@@ -82,6 +82,7 @@ with tempfile.TemporaryDirectory() as tmp:
             page.keyboard.press("ArrowLeft")
             assert "Reading" in page.inner_text(".chartDetails:visible")
             page.locator("#diagnostics").evaluate("el => el.open=true")
+            page.evaluate("document.fonts.ready")
             page.click("#manageChannels")
             page.get_by_text("No channels.", exact=False).wait_for(timeout=5000)
             page.click("#composeChannel summary")
