@@ -1,4 +1,227 @@
-# Operating PulseWatch 2
+# Operating PulseWatch
+
+## v3 development features
+
+Set `PULSEWATCH_ALLOW_PRIVATE_NOTIFY=true` only when notification providers are
+intentionally hosted on a trusted private network. It is disabled by default.
+The API keeps running when a saved channel is rejected, so the operator can
+correct the channel from the dashboard. ICMP checks in the container require
+the host to permit the `ping` capability.
+
+### Explain an alert
+
+Back up the database before applying migration `explain_09`. Older events may
+lack explanations. The authenticated dashboard shows the reason for new
+transitions. Public pages omit these internal details.
+
+Replay a monitor's last 1–7 days with its current rule, then vary confirmation,
+recovery or recurrence settings. This reads stored checks without writing
+incidents or contacting providers. The previous day supplies initial context.
+The replay limits input to 60,000 rows including group peers and context,
+and shows the latest 100 transitions. Missing samples, earlier incidents and
+past policy changes can affect the result. It cannot recreate missed checks,
+different retry schedules, stale alerts, quiet hours or provider delivery.
+
+Admin delivery history retains the last 30 entries per delivery. A claim
+without an outcome can mean the worker stopped after sending. Delivery is
+at least once. Deduplicate webhook retries by delivery key. The same SMTP
+Message-ID can still arrive twice. Acceptance does not prove inbox delivery.
+
+### Before enabling a worker
+
+Preview the monitor policy as an admin. Review the exact destination before
+applying it to the worker. Preview does not grant access or verify reachability.
+Check diagnostics for metrics authentication and external assistant exposure.
+For SQLite, create a backup and choose Rehearse. Compare the temporary
+restore counts with the expected snapshot. A successful rehearsal checks the
+schema and foreign keys without replacing live data. Rehearse PostgreSQL
+separately against a disposable database before any production restore.
+
+
+### First-run health and safety
+
+CI runs the one-command trial in a disposable checkout. To reproduce the recovery
+drill, use a **fresh disposable checkout only**, run `python quickstart.py` and
+then `python .github/compose_recovery.py --disposable`. This stops the trial
+PostgreSQL service briefly. Do not run on a shared installation. The drill
+checks that a lost connection makes readiness fail, liveness survives the
+outage, old samples persist and a new scheduled check succeeds after restart.
+The worker gets up to 90 seconds to report a new sample.
+
+Use Docker Compose on a single host as the recommended starting point.
+From a clean checkout, `python quickstart.py` sets up the stack and checks the
+internal API. Keep the generated .env private. For an existing project preserve
+the secrets and database, then use `docker compose up -d --wait` after reviewing
+the upgrade instructions. Kubernetes and Render are advanced deployment paths.
+
+Keep the default loopback binding for local use. For external deployments
+terminate TLS at a trusted proxy and enable PULSEWATCH_REQUIRE_HTTPS=true.
+Configure the ASGI server to trust forwarded schemes only from that proxy.
+Verify HTTPS access before enabling enforcement. Plain HTTP requests are
+rejected except /health and /ready. This setting does not issue or validate
+the proxy certificate. HTTPS mode requires a Fernet key and an existing
+administrator or a bootstrap key of at least 24 characters. The API checks
+stored channel decryption at startup. Restore the original encryption key if
+validation fails. Run Alembic before starting the API or worker.
+
+Worker policies require exact targets. HTTP with custom headers or request
+bodies, Docker inspection over HTTP, wildcard hosts and proxy URLs containing
+credentials are rejected at startup. Review existing policies before upgrading.
+
+The admin dashboard shows database connectivity, time since the last worker
+heartbeat, active and overdue monitor leases and delivery counts. An overdue
+lease expired more than one worker timeout ago on an approved, enabled monitor
+outside maintenance. Missing leases and unapproved monitors are not counted.
+Queued deliveries include delayed retries and deferred alerts. Use delivery
+history for more detail. A failed refresh marks health unavailable.
+
+Open Worker & alert delivery → Add or replace a destination. Choose a provider,
+enter credentials, set routing and quiet hours, and review before saving.
+Use Send test now separately to verify receipt. In the monitor list, focus a
+row with Tab and use Left, Right, Home and End to inspect recent response times.
+
+
+Back up the database before upgrading and run `alembic upgrade head` before
+starting the new API and workers. The operations_08 migration adds optional
+monitor groups, tags and the subscriber table.
+
+### Advanced checks
+
+Example worker policy entries (use the exact HTTP or HTTPS URL in the monitor).
+
+```json
+{
+  "https://socket.example.org/feed": {"kind":"websocket"},
+  "https://inspect.example.org/containers/store/json": {"kind":"docker"},
+  "https://example.org/health": {
+    "json_path_equals":{"$.services[0].ready":true},
+    "proxy":"socks5://proxy.internal:1080"
+  }
+}
+```
+
+HTTP and HTTPS designate WS and WSS respectively for WebSocket checks.
+The check validates the HTTP 101 upgrade and accept key only.
+Docker expects the Engine inspect JSON from a restricted read-only proxy.
+Allow only the specific inspect endpoint and preferably return only State.
+Never expose the daemon or mount its control socket into PulseWatch.
+Stopped, paused, restarting or unhealthy containers fail the check.
+
+HTTP probes accept an explicit trusted http:// or socks5:// proxy in private
+worker policy. Restart workers after changes. Proxy credentials belong in
+private configuration only. Nested assertions use dot keys and zero-based
+array indexes up to 32 segments. Missing paths and unequal scalar types
+fail. Wildcards and filters are unsupported. Existing json_equals uses literal keys.
+
+### Managing monitors
+
+Use Groups, tags and bulk changes to filter and select up to 500 monitors.
+Pausing resolves active incidents. Tag changes replace the whole list.
+Admins can export monitor definitions as JSON under Worker & alert delivery.
+Store the file securely because URLs may contain secrets. Import creates
+up to 500 new definitions per operation. Duplicate names cancel the import.
+IDs, credentials, heartbeat tokens, policies, samples and history do not
+transfer. Set target approvals and reissue heartbeat tokens separately.
+
+Maintenance supports up to 52 occurrences at fixed intervals of 1 to 365
+days. Pick the first local time. Later occurrences follow UTC, so daylight
+saving changes may shift local times. Select a marked date on the calendar
+to see details. Edit or delete each generated window individually.
+
+### Notifications and email updates
+
+Set PULSEWATCH_ENCRYPTION_KEY on API and workers before adding destinations.
+Admins can create, test, replace and delete destinations under Worker &
+alert delivery. Replacements need all credentials and quiet-hour settings
+again. Pending sends use the updated destination. Do not repurpose a channel
+for a different team. Reimporting channels.json reconciles the full list.
+
+To enable subscriptions set PULSEWATCH_SUBSCRIPTION_CHANNEL to a named SMTP
+destination on API and workers. Keep public page IDs identical on both.
+Restart them. The configured recipient continues to receive normal alerts.
+On a public page choose Email updates, subscribe or unsubscribe, enter an
+address and submit. Paste the emailed confirmation code within 15 minutes
+and submit again. Confirmed addresses are encrypted. The worker emails
+new public incident events in batches of up to 20. These updates run separately
+from operator quiet hours. Delivery can repeat after a crash. Disabling or
+removing a page stops delivery but retains subscriptions. Do not reuse a
+page slug for a different audience. Use the same status page to unsubscribe.
+
+
+Set this in the API environment and restart all API replicas together.
+
+```dotenv
+PULSEWATCH_PUBLIC_PAGES='{"shop":{"brand":"Shop","ids":[1,2],"domain":"status.example.org"},"billing":{"brand":"Billing","ids":[3]}}'
+```
+
+Share /status/shop or /status/billing. Each page publishes selected monitor
+names, availability, events and maintenance notes without login. Slugs are
+public, never a form of access control. The original /status still uses
+PULSEWATCH_PUBLIC_IDS. Remove references before deleting a monitor.
+
+For an optional custom domain, point DNS at your HTTPS proxy, configure its
+certificate and preserve the validated Host header. Reject unknown hosts
+at the proxy. The mapped root redirects to the selected page. Keep the
+admin dashboard on the original hostname. Subscribers can copy the RSS
+link into a reader (/feeds for the default page or /feeds/shop for Shop).
+Readers poll for updates. No subscriber addresses are stored.
+
+For file-backed SQLite, set PULSEWATCH_BACKUP_DIR on the API to an existing
+private absolute directory outside the web root. Use persistent storage.
+Admins can create an online snapshot and stage a restore in the dashboard.
+Restore writes a separate integrity-checked restored-*.db file. To switch,
+stop all workers and API processes, preserve the old database and encryption
+key, and set PULSEWATCH_DATABASE_URL to the restored file for every process.
+Review pending deliveries before restarting workers to prevent duplicate
+alerts. Rotate copies manually and keep encrypted off-site backups.
+PostgreSQL still requires database-native backups.
+
+Example entries for channels.json (use real secrets only in private files).
+Send test can trigger a real PagerDuty incident.
+
+```json
+[
+  {"kind":"teams","name":"support","url":"https://example.org/replace-with-teams-workflow"},
+  {"kind":"pagerduty","name":"ops","token":"REPLACE_WITH_ROUTING_KEY"}
+]
+```
+
+Admins can open Worker & alert delivery → Manage channels to edit severity
+and reminder minutes. Save updates the encrypted database configuration.
+Keep channels.json in sync before reimporting. Send test now immediately
+contacts the saved destination, bypassing quiet hours (five tests per minute
+across channels). Check actual receipt. Use the CLI below for credentials,
+adding or removing destinations and quiet hours.
+
+Use a TCP policy with an explicit target port and either
+`{"kind":"tcp","tcp_protocol":"postgres"}` for a PostgreSQL SSL negotiation
+response, or `{"kind":"tcp","tcp_protocol":"redis"}` for unauthenticated PING.
+Neither runs a query or verifies login. Do not disable Redis authentication
+to use this check. Use plain TCP checks for authenticated-only endpoints.
+
+### Remote and Docker heartbeats
+
+Create one heartbeat monitor per location or container. Generate a dedicated
+token for each. On the sender set PW_PING_URL to the full HTTPS URL ending
+in /api/v1/monitors/ID/ping and supply PW_HEARTBEAT_TOKEN via a protected
+environment. Schedule one command per sender at the monitor interval.
+
+```sh
+python scripts/check_source.py --container checkout
+python scripts/check_source.py --url https://store.example/health
+```
+
+Run the first on the Docker host with an existing authorized Docker CLI.
+Never mount the Docker socket into PulseWatch. Containers without health
+checks report process state only. Run the second at each remote site. Only
+2xx responses count. Redirects are ignored. Exit 1 means the check or ping
+failed. Missed heartbeats alert after the configured grace period, so an
+offline sender and a failed target look alike. Locations report separately.
+
+In HTTP worker policy entries, use `forbidden_keyword` for case-sensitive
+UTF-8 text that indicates failure, or `content_sha256` for a trusted lowercase
+SHA-256 digest of decoded response bytes. Use hashes for static files only.
+Whitespace changes count. Both require bodies below 1 MiB raw and decoded.
 
 ## Version 2.5.0 checklist
 
@@ -244,10 +467,18 @@ senders to deliver notifications. No providers are configured initially.
 
 Save only the destinations you need in a protected channels.json.
 
+On the v3 development branch, ntfy uses the full HTTPS topic URL and
+an optional bearer token. Use a private topic with access control.
+Gotify requires the HTTPS message endpoint and an application token.
+Use a separate named route per application when sharing a Gotify server.
+Keep tokens out of URLs, screenshots and source control.
+
 ```json
 [
  {"kind":"webhook","url":"https://example.org/hook","quiet_start":22,"quiet_end":6,"repeat_minutes":30},
  {"kind":"slack","url":"https://hooks.slack.com/services/REPLACE"},
+ {"kind":"ntfy","url":"https://ntfy.example.org/ops","token":"REPLACE"},
+ {"kind":"gotify","name":"operations","url":"https://gotify.example.org/message","token":"REPLACE"},
  {"kind":"discord","url":"https://discord.com/api/webhooks/REPLACE"},
  {"kind":"telegram","token":"REPLACE","chat_id":"REPLACE"},
  {"kind":"email","host":"smtp.example.org","port":465,"username":"ops","password":"REPLACE","sender":"ops@example.org","recipient":"oncall@example.org","escalate_minutes":15}
@@ -299,7 +530,7 @@ Review suggestions independently. No external AI calls occur by default.
 Provision PostgreSQL first and stop older writers before upgrading.
 Pre-create a Secret named pulsewatch with PULSEWATCH_DATABASE_URL,
 PULSEWATCH_API_KEY and PULSEWATCH_ENCRYPTION_KEY. Build the reviewed image and
-supply the exact digest via IMAGE. The chart targets v2.5.0. Until that image is published, explicitly supply a locally built image accessible to the cluster.
+supply the exact digest via IMAGE. The chart targets v3.0.0. Until that image is published, explicitly supply a locally built image accessible to the cluster.
 The pre-install and pre-upgrade Job uses the same Secret and image.
 
 ```sh

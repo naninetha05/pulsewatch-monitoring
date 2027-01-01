@@ -74,9 +74,9 @@ jobs:
         env:
           PW_TEST_PG: ${{ matrix.postgres }}
         run: |
-          git fetch origin tag v1.0.0 tag v2.0.0 tag v2.1.0 tag v2.2.0 tag v2.3.0 tag v2.4.0
+          git fetch origin tag v1.0.0 tag v2.0.0 tag v2.1.0 tag v2.2.0 tag v2.3.0 tag v2.4.0 tag v2.5.0
           if [[ "$PW_TEST_PG" == 1 ]]; then
-            for db in legacy_10 legacy_20 legacy_21 legacy_22 legacy_23 legacy_24 bench; do
+            for db in legacy_10 legacy_20 legacy_21 legacy_22 legacy_23 legacy_24 legacy_25 bench; do
               PGPASSWORD=ci createdb -h localhost -U postgres "$db"
             done
           fi

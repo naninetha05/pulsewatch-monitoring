@@ -120,6 +120,115 @@ h1{margin:22px 0 4px;font-size:clamp(30px,4vw,40px)}
 #expiry:empty{display:none}
 #list .row>small:first-of-type {text-wrap:balance}
 #list svg {margin:auto}
+section { box-shadow:0 4px 14px #102a3e08; border-radius:12px }
+.row:hover { background:color-mix(in srgb,var(--green) 5%,var(--card)) }
+.row:has(.Down) { box-shadow:inset 3px 0 var(--red) }
+.row:has(.Warning,.Slow) { box-shadow:inset 3px 0 var(--amber) }
+@media(prefers-reduced-motion:no-preference){
+  button,.row { transition:border-color .18s }
+  button:hover { border-color:var(--green) }
+  details[open]>form { animation:appear .2s ease-out }
+  @keyframes appear { from { transform:translateY(-5px) } }
+}
+body:not(.dark){--bg:#f5f7f6;--text:#102c30;--line:#d5dfdc;--green:#006650}
+body.dark{--bg:#081819;--card:#102627;--line:#294243;--text:#eff9f7;--muted:#acc3c1}
+body{border-top:4px solid var(--green);font-variant-numeric:tabular-nums}
+main{padding-inline:clamp(14px,4vw,56px)}
+header{padding-block:14px}
+#role,#updated,time,#match{font:13px/1.6 ui-monospace,monospace}
+#role:not(:empty){padding:3px 12px;border:1px solid var(--line);border-radius:20px}
+#login{max-width:520px;margin:32px auto;padding:clamp(18px,4vw,38px);background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 14px 40px #062b3010}
+#login label,#login button{flex-basis:100%}
+#login small{overflow-wrap:anywhere}
+#health{gap:0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:5px;margin-bottom:8px}
+#health button{background:transparent;border:0;border-radius:10px;gap:9px}
+#health strong{font-size:clamp(26px,3vw,36px);letter-spacing:-.04em}
+#health button[aria-pressed=true]{background:color-mix(in srgb,var(--green) 9%,var(--card));box-shadow:inset 0 0 0 1px var(--green)}
+#health button:hover{background:color-mix(in srgb,var(--green) 6%,var(--card))}
+#mix{display:flex;height:6px;gap:3px;border-radius:6px;overflow:hidden;margin-bottom:24px}
+#mix i{background:var(--muted)}
+#mix i:first-child{background:var(--green)}
+#mix i:nth-child(2){background:var(--red)}
+#list .row>span{background:color-mix(in srgb,currentColor 8%,transparent);font-size:13px;border-radius:6px;padding:5px 9px;width:fit-content;min-width:0}
+#list .row strong{font-size:16px;letter-spacing:-.02em}
+#list .row:has(.Down) svg{color:var(--red)}
+#list .row:has(.Slow,.Warning) svg{color:var(--amber)}
+#list .row svg{max-width:100%}
+@media(prefers-reduced-motion:no-preference){
+ #mix i{transition:flex-grow .45s ease-out}
+
+ #login,#content:not([hidden]){animation:appear .32s ease-out}
+ #list .changed{animation:highlight 1.4s ease-out}
+ @keyframes highlight{from{background:color-mix(in srgb,var(--amber) 18%,var(--card))}}
+}
+#monthGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
+#monthGrid span{padding:6px 0}
+#monthGrid button{padding:5px;min-width:0}
+#monthGrid button[aria-pressed=true]{outline:2px solid currentColor}
+#opsHealth{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#opsHealth span{background:var(--card);border:1px solid var(--line);padding:8px 12px;border-radius:7px}
+#opsHealth .issue{color:var(--red);font-weight:700}
+#destination{display:block}
+#destination fieldset{padding:12px;margin:12px 0;border:1px solid var(--line);min-width:0}
+#destination input:not([type=checkbox]),#destination select{width:100%;max-width:32rem}
+#destination label{display:block;margin:8px 0}
+.chartDetails{display:none;grid-column:1/-1;color:var(--text);background:var(--card);padding:8px;overflow-wrap:anywhere}
+.row:focus .chartDetails{display:block}
+body:not(.dark) :focus-visible{outline-color:#004b49}
+body.dark :focus-visible{outline-color:#96fff2}
+[hidden]{display:none!important}
+#deliveries,#policyText{white-space:pre-wrap;overflow-wrap:anywhere}
+@font-face{font-family:"Plex Sans";src:url(/ui-assets/plex-sans-400.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Plex Sans";src:url(/ui-assets/plex-sans-600.woff2) format("woff2");font-weight:600 700;font-display:swap}
+@font-face{font-family:"Plex Mono";src:url(/ui-assets/plex-mono-400.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Plex Mono";src:url(/ui-assets/plex-mono-600.woff2) format("woff2");font-weight:600 700;font-display:swap}
+/* Paper workspace and instrument panels */
+body:not(.dark){
+ --bg:#f3f0e8;--card:#fbfaf6;--text:#15171a;--muted:#585c63;--line:#cdc6b6;
+ --green:#0c6548;--red:#ad3215;--amber:#805400;--accent:#b93a0c;--tint:#fae7de
+}
+body.dark{
+ --bg:#191c1e;--card:#22262a;--text:#faf7f0;--muted:#c0beb6;--line:#505559;
+ --green:#7bdfb1;--red:#ff9470;--amber:#ffcc70;--accent:#ff996f;--tint:#48291e
+}
+body{font-family:"Plex Sans",system-ui,sans-serif;border:0;background-color:var(--bg);
+ background-image:linear-gradient(var(--bg),transparent 72px,var(--bg) 520px),
+ linear-gradient(color-mix(in srgb,var(--line) 26%,transparent) 1px,transparent 1px),
+ linear-gradient(90deg,color-mix(in srgb,var(--line) 26%,transparent) 1px,transparent 1px);
+ background-size:auto,48px 48px,48px 48px}
+header{padding-block:16px;border-color:var(--line)}
+#brand{display:flex;align-items:center;gap:10px;font-size:20px;letter-spacing:-.025em}
+#brand:before{content:"";background:url(/ui-assets/mark.svg) center/contain no-repeat;width:32px;height:32px;padding:0;margin:0;flex-shrink:0}
+h1{font-size:clamp(30px,4vw,48px);letter-spacing:-.035em;line-height:1.1}
+h2{letter-spacing:-.025em}
+#role,#updated,time,#match,#opsNotice,#note{font:13px/1.55 "Plex Mono",monospace}
+#role:not(:empty){border-radius:4px;background:var(--card)}
+section,#login,#diagnostics,#health,input,select,button,#health button{border-radius:6px;box-shadow:none}
+input,select,button{min-height:42px}
+button{font-weight:600}
+form button,#refresh{background:#b93a0c;color:#fff;border-color:#b93a0c}
+form button:hover,#refresh:hover{background:#962e08;color:#fff}
+#theme{background:var(--text);color:var(--bg);min-width:70px}
+a{color:var(--accent)}
+#health{padding:6px;gap:4px}
+#health strong{font:600 clamp(24px,3vw,36px) "Plex Mono",monospace}
+#health button[aria-pressed=true]{background:var(--tint);box-shadow:inset 0 0 0 1px var(--accent);color:var(--accent)}
+#health button:hover{background:var(--tint)}
+#mix{height:5px}
+body:not(.dark) :focus-visible,body.dark :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media(prefers-reduced-motion:no-preference){
+ /* Theme foregrounds and backgrounds must switch together for readable contrast. */
+
+}
+@media(max-width:600px){
+ header,header .tools{gap:8px}
+ #brand{font-size:16px;gap:5px}
+ #brand:before{width:24px;height:24px}
+ header .tools{font-size:14px}
+ #theme{min-width:56px;padding-inline:8px}
+ #health button{padding:10px;min-width:0}
+ input,select{font-size:16px}
+}
 </style>
 </head>
 <body>
@@ -128,11 +237,7 @@ h1{margin:22px 0 4px;font-size:clamp(30px,4vw,40px)}
     <b id="brand">PulseWatch</b>
     <div class="tools">
       <a id="docs" href="/docs">API docs</a>
-      <select id="theme" aria-label="Color theme">
-        <option value="system">System theme</option>
-        <option value="light">Light theme</option>
-        <option value="dark">Dark theme</option>
-      </select>
+      <button id="theme" type="button" aria-label="Switch to dark theme">Dark</button>
     </div>
   </header>
   <div class="intro"><h1 id="title">Service overview</h1><small id="role"></small></div>
@@ -158,6 +263,8 @@ h1{margin:22px 0 4px;font-size:clamp(30px,4vw,40px)}
   <div class="srOnly" id="changes" role="status"></div>
   <fieldset id="content" aria-label="Monitoring results" hidden>
     <time id="updated"></time>
+    <div id="opsHealth" hidden aria-label="System health" role="group"></div>
+    <div class="srOnly" role="status" aria-atomic="true" id="opsNotice"></div>
     <div id="filters" hidden>
       <div id="health" role="group" aria-label="Filter by latest service state">
         <button data-group="all" aria-pressed="true">All services<strong>0</strong></button>
@@ -165,13 +272,25 @@ h1{margin:22px 0 4px;font-size:clamp(30px,4vw,40px)}
         <button data-group="attention" aria-pressed="false">Needs attention<strong>0</strong></button>
         <button data-group="other" aria-pressed="false">Waiting or paused<strong>0</strong></button>
       </div>
+      <div id="mix" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="tools">
-        <input id="search" type="search" placeholder="Find a service" aria-label="Find a service by name">
+        <input id="search" type="search" placeholder="Find a service   /" aria-label="Find a service by name" aria-keyshortcuts="/">
+        <select id="sortBy" aria-label="Sort services">
+          <option value="state">Problems first</option>
+          <option value="name">Name A–Z</option>
+          <option value="latency">Slowest first</option>
+          <option value="uptime">Lowest uptime first</option>
+        </select>
         <button id="clearFilters">Show all</button>
         <small id="match" role="status"></small>
       </div>
     </div>
     <p id="guide" hidden></p>
+    <section id="firstRun" hidden style="padding:20px">
+      <h2 style="margin-top:0">Check your installation</h2>
+      <p id="stepHint"></p>
+      <button type="button" id="localExample">Fill Docker example</button>
+    </section>
     <section id="open" aria-label="Open incidents" hidden></section>
     <output id="token"></output>
     <section id="list" aria-label="Monitors"></section>
@@ -182,13 +301,27 @@ h1{margin:22px 0 4px;font-size:clamp(30px,4vw,40px)}
         <label>Service name<input required id="name" maxlength="120"></label>
         <label>Monitor URL<input required type="url" id="url" placeholder="https://example.org/health"></label>
         <label>Interval in seconds<input id="interval" required type="number" min="10" max="2678400" value="60"></label>
-        <label>Check type<select id="kind"><option value="">Worker default</option><option value="http">HTTP / keyword</option><option value="tcp">TCP port</option><option value="dns">DNS</option><option value="tls">TLS expiry</option><option value="domain">Domain expiry</option><option value="icmp">ICMP (host ping required)</option><option value="heartbeat">Heartbeat</option></select></label>
+        <label>Group<input id="groupName" maxlength="60"></label><label>Tags (comma separated)<input id="tags"></label><label>Check type<select id="kind"><option value="">Worker default</option><option value="http">HTTP / keyword</option><option value="websocket">WebSocket handshake</option><option value="docker">Docker inspect</option><option value="tcp">TCP port</option><option value="dns">DNS</option><option value="tls">TLS expiry</option><option value="domain">Domain expiry</option><option value="icmp">ICMP (host ping required)</option><option value="heartbeat">Heartbeat</option></select></label>
         <label>Slow after (ms)<input type="number" id="slow" min="1" placeholder="Use default"></label>
         <label id="graceLabel" hidden>Heartbeat grace (s)<input type="number" id="grace" min="0" max="2678400" placeholder="One interval"></label>
         <button id="save">Create</button><button type="reset" id="cancelEdit" hidden>Cancel</button>
       </form>
       <p>Example worker policy <code>{"https://example.org/health":{"kind":"http"}}</code></p>
       <p>The worker must approve both the URL and check type. For a daily heartbeat set 86400 seconds and allow time for the job to finish.</p>
+    </details>
+    <details id="replayPanel" hidden><summary>Replay recent checks</summary>
+      <p>Estimate incident transitions without saving rules or sending alerts. Leave thresholds blank for the current configuration.</p>
+      <form id="replayForm">
+        <label>Monitor<select id="replayMonitor" required></select></label>
+        <label>History<select id="replayDays"><option value="7">Last 7 days</option><option value="1">Last 24 hours</option></select></label>
+        <label>Open after<input id="replayConfirm" type="number" min="1" max="10" placeholder="Current"></label>
+        <label>Recover after<input id="replayRecover" type="number" min="1" max="10" placeholder="Current"></label>
+        <label>Separate outages<input id="replayEpisodes" type="number" min="2" max="100" placeholder="Current"></label>
+        <label>Window in seconds<input id="replayWindow" type="number" min="10" max="86400" placeholder="Current"></label>
+        <button>Run replay</button>
+      </form>
+      <p>Uses recorded timing and current monitor settings, with up to one extra day of context. Excludes maintenance and stale timers. Missing checks, changed retry schedules, quiet hours and actual paging cannot be inferred. Shows the last 100 transitions.</p>
+      <output id="replaySummary"></output><ol id="replayEvents"></ol>
     </details>
     <details id="rulePanel" hidden>
       <summary>Preview a recurring outage rule</summary>
@@ -202,18 +335,78 @@ h1{margin:22px 0 4px;font-size:clamp(30px,4vw,40px)}
       <p>Preview only. Merge these fields into PULSEWATCH_ALERT_RULES on the API and workers, then restart both. Other alert rules can trigger sooner.</p>
     </details>
     <details id="diagnostics" hidden><summary>Worker &amp; alert delivery</summary>
-      <p id="setup"></p><button id="loadDelivery">Check delivery history</button>
+      <p id="setup"></p>
+      <details id="policyGuide"><summary>Prepare a worker policy</summary>
+      <label>Monitor<select id="policyMonitor"></select></label>
+      <button type="button" id="makePolicy">Validate target</button>
+      <output id="policyText"></output>
+      <ol><li>Verify the exact host and port belong to you. Do not allow metadata endpoints or untrusted redirects.</li>
+      <li>Merge the example into the private policy file. Preserve existing headers, assertions and alternate checks. Use deploy/ci.json only for the local example.</li>
+      <li>Restart all workers with the same policy. Check for a fresh reading before enabling alerts.</li></ol>
+      <p>Validation does not contact the target or change approvals.</p></details><button id="loadDelivery">Check delivery history</button>
+      <button id="manageChannels" type="button">Manage channels</button>
+      <div id="routes"></div>
+      <details id="composeChannel"><summary>Add or replace a destination</summary>
+      <p>Replacement requires all credentials again. Keep the same name and type.</p>
+      <form id="destination" autocomplete="off">
+      <fieldset id="connectStep"><legend>1 of 3 · Destination</legend>
+      <label>Channel name<input name="name" required pattern="[a-zA-Z0-9_.\-]+"></label>
+      <label>Provider<select name="kind" id="provider"></select></label>
+      <p id="providerHelp"></p><div id="providerFields"></div>
+      <button type="button" id="nextRouting">Continue to routing</button></fieldset>
+      <fieldset id="routingStep" hidden><legend>2 of 3 · Alert rules</legend>
+      <label>Minimum severity<select name="min_severity"><option>warning</option><option>critical</option></select></label>
+      <label>Repeat minutes<input type="number" name="repeat_minutes" value="0" min="0" max="43200" required></label>
+      <label>Escalation minutes<input type="number" name="escalate_minutes" value="0" min="0" required></label>
+      <label>Quiet from<input type="time" id="quietFrom" value="00:00" required></label>
+      <label>Quiet until<input type="time" id="quietTo" value="00:00" required></label>
+      <label>Time zone<input name="quiet_timezone" value="UTC" required></label>
+      <label><input id="bypass" type="checkbox" checked>Critical alerts bypass quiet hours</label>
+      <button type="button" id="backConnect">Back</button>
+      <button type="button" id="nextReview">Review settings</button></fieldset>
+      <fieldset id="reviewStep" hidden><legend>3 of 3 · Review</legend>
+      <p id="routeSummary"></p>
+      <p>Saving does not send a message. Use Send test now after saving to verify delivery.</p>
+      <button type="button" id="backRouting">Back</button>
+      <button id="saveDest">Create destination</button></fieldset><button type="reset">Cancel</button>
+      </form><output id="destResult"></output></details>
+      <details><summary>Import or export monitors</summary>
+      <p>Contains full target URLs. Keep downloads private. No channel credentials, worker policies or check history. Duplicate names cancel the entire import.</p>
+      <button type="button" id="exportMonitors">Export JSON</button>
+      <label>Monitor JSON<input id="configFile" type="file" accept=".json"></label>
+      <button type="button" id="importMonitors">Import new monitors</button><output id="fileResult"></output></details>
+      <details id="backupPanel">
+        <summary>SQLite backup and restore</summary>
+        <p>Private server storage only. Restoring creates a separate verified copy. The active database stays in use.</p>
+        <div class="tools">
+          <button type="button" id="createBackup">Create backup</button>
+          <button type="button" id="listBackups">Refresh backups</button>
+          <select id="backupChoice" aria-label="Saved backup"></select>
+          <button type="button" id="rehearse" disabled>Rehearse restore</button>
+          <button type="button" id="restoreBackup" disabled>Restore to a new file</button>
+        </div>
+        <output id="backupResult"></output>
+      </details>
       <output id="deliveries"></output>
     </details>
     <h2>Incident timeline</h2>
     <section id="history" aria-label="Incident timeline"></section>
     <h2>Maintenance</h2>
+    <details id="batchPanel" hidden><summary>Groups, tags and bulk changes</summary>
+      <label>Filter by name, group or tag<input id="batchFilter" type="search"></label>
+      <button id="selectVisible" type="button">Select visible</button><div id="members"></div>
+      <form id="batch"><label>Action<select id="operation"><option value="pause">Pause</option><option value="resume">Resume</option><option value="group">Set group</option><option value="tags">Replace tags</option></select></label>
+      <label>Group or comma-separated tags<input id="batchValue"></label><button>Apply to selected</button></form>
+      <output id="batchResult"></output>
+    </details>
     <details id="planPanel" hidden>
       <summary id="planLabel">Schedule maintenance</summary>
       <form id="plan">
         <label>Service<select id="monitor" required></select></label>
         <label>Local start<input id="start" type="datetime-local" required></label>
         <label>Local end<input id="end" type="datetime-local" required></label>
+        <label>Repeat every (days, fixed UTC)<input type="number" id="repeatDays" value="7" min="1" max="365" required></label>
+        <label>Occurrences (including first)<input type="number" id="occurrences" value="1" min="1" max="52" required></label>
         <label>Public note<input id="noteText" maxlength="200" required></label>
         <button>Save</button>
         <button type="reset">Discard</button>
@@ -221,6 +414,10 @@ h1{margin:22px 0 4px;font-size:clamp(30px,4vw,40px)}
       <p>During maintenance, scheduled probes and incident transitions pause. Notes for public monitors are visible to visitors.</p>
     </details>
     <p role="status" id="windowResult"></p>
+    <details id="calendar" hidden><summary>Maintenance calendar</summary>
+      <label>Local month<input id="month" type="month"></label>
+      <div id="monthGrid"></div><output id="dayAgenda"></output>
+    </details>
     <section id="windows" aria-label="Active and upcoming maintenance"></section>
     <div id="assistant" hidden>
       <h2>Reliability assistant</h2>
@@ -236,7 +433,7 @@ h1{margin:22px 0 4px;font-size:clamp(30px,4vw,40px)}
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const pub = location.pathname === "/status";
+const pub = location.pathname === "/status" || location.pathname.startsWith("/status/");
 let credentials = null;
 let canEdit = false, admin=false, snapshot="", editId=null;
 $("kind").onchange=()=>{$("graceLabel").hidden=$("kind").value!=="heartbeat"};
@@ -270,6 +467,8 @@ function manage(row,s){
     $("name").value=m.name;
     $("url").value=m.target_url;
     $("interval").value=m.interval_seconds;
+    $("groupName").value=m.group_name||"";
+    $("tags").value=(m.tags||[]).join(", ");
     $("kind").value=m.probe_kind||"";
     $("kind").onchange();
     $("slow").value=m.slow_ms??"";
@@ -305,12 +504,120 @@ async function diagnostics(){
   try{
     const d=await (await request("/api/v1/admin/diagnostics")).json();
     if(session!==generation)return;
+    const health=$("opsHealth");
+    health.hidden=false;
+    health.replaceChildren();
+    const issues=[];
+    const item=(message,bad=false)=>{
+      const node=add(health,"span",message);
+      if(bad){node.className="issue";issues.push(message)}
+    };
+    item("Database · "+d.database);
+    item("Worker · "+d.worker+(d.heartbeat_age==null?"":" ("+d.heartbeat_age+"s ago)"),d.worker!=="Online");
+    item("Leases · "+d.active_leases+" active / "+d.overdue_leases+" overdue",d.overdue_leases>0);
+    item("Alerts · "+d.queued+" queued / "+d.failed+" failed",d.failed>0);
+    announce("opsNotice",issues.length?"Check worker and alert delivery. "+issues.map(s=>s.split(" (")[0]).join(". "):"System checks healthy.");
     $("setup").textContent="Worker · "+d.worker+" · "+(d.lag==null?"Unknown delay":Math.round(d.lag)+"s overdue")+" · "+
       d.channels+" alert channels · "+d.retention_days+" days retained · Slow above "+d.threshold+" ms";
-    if(!d.channels) $("setup").textContent+=". No notification channels configured. Incidents can appear here without sending an alert. Configure a channel using the operations guide, then test an outage and recovery on a disposable monitor.";
+    $("setup").textContent+=" Metrics: "+d.metrics_auth+". "+(d.metrics_auth==="admin key"?"Set a dedicated metrics token before sharing scraper access. ":"")+
+      (d.assistant==="off"?"":d.assistant);
+    if(!d.channels) $("setup").textContent+=". No notification channels configured. Incidents can appear here without sending an alert. Use Add or replace a destination below, then test an outage and recovery on a disposable monitor.";
     if(d.worker!=="Online")$("diagnostics").open=true;
-  }catch{if(session===generation)$("setup").textContent="Worker status unavailable"}
+  }catch{if(session===generation)unavailable()}
 }
+function unavailable(){
+  if(!admin)return;
+  $("opsHealth").hidden=false;
+  $("opsHealth").textContent="System health unavailable. Check API and database connectivity.";
+  $("setup").textContent="Worker status unavailable";
+  announce("opsNotice","System health unavailable.");
+}
+async function backups(mode){
+  if(!admin)return;
+  const session=generation, root="/api/v1/admin/backups", choice=$("backupChoice");
+  const buttons=[$("rehearse"),$("createBackup"),$("listBackups"),$("restoreBackup")];
+  buttons.forEach(b=>b.disabled=true);
+  $("backupResult").textContent="Checking server storage…";
+  try{
+    let result="";
+    if(mode!=="list"){
+      const path=mode==="create"?root:root+"/"+encodeURIComponent(choice.value)+"/"+mode;
+      const response=await (await request(path,{method:"POST"})).json();
+      result=mode==="rehearse"?"Restore verified · "+response.monitors+" monitors · "+response.samples+" samples · "+response.schema+". Temporary copy removed.":"Verified "+response.file;
+      if(mode==="restore")result+=". Follow the operations guide to switch databases.";
+    }
+    const names=await (await request(root)).json();
+    if(session!==generation)return;
+    choice.replaceChildren();
+    for(const name of names)add(choice,"option",name).value=name;
+    $("backupResult").textContent=result||names.length+" saved backups";
+  }catch(error){if(session===generation)$("backupResult").textContent=error.message}
+  finally{
+    buttons.forEach(b=>b.disabled=false);
+    $("rehearse").disabled=$("restoreBackup").disabled=!choice.value;
+  }
+}
+$("createBackup").onclick=()=>backups("create");
+$("listBackups").onclick=()=>backups("list");
+$("rehearse").onclick=()=>backups("rehearse");
+$("restoreBackup").onclick=()=>backups("restore");
+$("manageChannels").onclick=async()=>{
+  if(!admin)return;
+  const session=generation, root="/api/v1/admin/channels", panel=$("routes");
+  panel.textContent="Loading channels…";
+  try{
+    const channels=await (await request(root)).json();
+    if(session!==generation)return;
+    panel.textContent=channels.length?"":"No channels. Add a destination below.";
+    for(const channel of channels){
+      const form=add(panel,"form","");
+      form.className="row";
+      add(form,"strong",(channel.name||"Channel "+channel.id)+" · "+channel.kind);
+      const severity=add(add(form,"label","Minimum severity"),"select","");
+      for(const level of ["warning","critical"])add(severity,"option",level).value=level;
+      severity.value=channel.min_severity;
+      const repeat=add(add(form,"label","Reminder minutes (0 = off)"),"input","");
+      Object.assign(repeat,{type:"number",min:0,max:43200,required:true,value:channel.repeat_minutes});
+      const save=add(form,"button","Save");
+      const test=add(form,"button","Send test now");
+      test.type="button";
+      const replace=add(form,"button","Replace credentials");
+      replace.type="button";
+      replace.onclick=()=>{
+        $("destination").reset();
+        destinationId=channel.id;
+        $("provider").value=channel.kind;
+        $("provider").onchange();
+        const fields=$("destination").elements;
+        for(const key of ["name","min_severity","repeat_minutes"])fields.namedItem(key).value=channel[key];
+        $("saveDest").textContent="Replace destination";
+        $("composeChannel").open=true;
+        fields.namedItem("name").focus();
+      };
+      const remove=add(form,"button","Delete");
+      remove.type="button";
+      remove.onclick=async()=>{
+        if(!confirm("Delete this destination?"))return;
+        try{await request(root+"/"+channel.id,{method:"DELETE"});$("manageChannels").click()}
+        catch(e){message.textContent=e.message}
+      };
+      const message=add(form,"output","");
+      async function submit(testing){
+        if(session!==generation || !admin || save.disabled)return;
+        save.disabled=test.disabled=severity.disabled=repeat.disabled=true;
+        message.textContent=testing?"Sending…":"Saving…";
+        try{
+          await request(root+"/"+channel.id+(testing?"/test":""),testing?{method:"POST"}:{
+            method:"PATCH",body:JSON.stringify({min_severity:severity.value,repeat_minutes:Number(repeat.value)})});
+          message.textContent=testing?"Provider accepted the test. Check your inbox.":"Saved";
+        }catch(error){message.textContent=error.message}
+        finally{save.disabled=test.disabled=severity.disabled=repeat.disabled=false}
+      }
+      form.onsubmit=event=>{event.preventDefault();submit(false)};
+      test.onclick=()=>submit(true);
+    }
+  }catch(error){if(session===generation)panel.textContent=error.message}
+};
 $("loadDelivery").onclick=async()=>{
   const session=generation;
   try{
@@ -318,7 +625,9 @@ $("loadDelivery").onclick=async()=>{
     if(session!==generation)return;
     $("deliveries").textContent=rows.map(d=>"Incident #"+d.incident_id+" · Channel "+d.channel+" · "+d.kind+" · "+
       (d.failed?"Failed":d.finished?(d.sent_at?"Sent to provider":"Skipped"):d.deferred?"Deferred by quiet hours":d.last_error?"Retry pending":"Pending")+
-      (d.last_error?" · "+d.last_error:"")).join("\n")||"No deliveries recorded. Check channel configuration and whether an incident reached its alert threshold.";
+      (d.last_error?" · "+d.last_error:"")+" · Retry count "+d.attempts+
+      (!d.finished&&!d.failed?" · Next eligible "+timeUTC(d.due*1000):"")+
+      (d.timeline||[]).map(t=>"\n  "+timeUTC(t.at*1000)+" · "+t.state+(t.error?" · "+t.error:"")).join("")).join("\n")||"No deliveries recorded. Check channel configuration and whether an incident reached its alert threshold.";
     if(rows.length) $("deliveries").textContent+="\nSent to provider confirms acceptance by the provider. Verify receipt at your destination.";
   }catch(error){if(session===generation)announce("error",error.message)}
 };
@@ -330,21 +639,19 @@ let choices = "";
 let previousStates = new Map();
 
 $("docs").hidden = $("login").hidden = pub;
-const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 const theme = $("theme");
-try {
-  const saved = localStorage.getItem("theme");
-  if (saved === "light" || saved === "dark") theme.value = saved;
-} catch { /* Storage can be disabled in private windows. */ }
-function applyTheme() {
-  const dark = theme.value === "system" ? systemTheme.matches : theme.value === "dark";
+function applyTheme(dark) {
   document.body.classList.toggle("dark", dark);
+  theme.textContent = dark ? "Light" : "Dark";
+  theme.setAttribute("aria-label", "Switch to " + theme.textContent + " theme");
 }
-applyTheme();
-systemTheme.addEventListener("change", applyTheme);
-theme.onchange = () => {
-  applyTheme();
-  try { localStorage.setItem("theme", theme.value); } catch { /* Session only. */ }
+let savedDark = false;
+try { savedDark = localStorage.getItem("theme") === "dark"; } catch {}
+applyTheme(savedDark);
+theme.onclick = () => {
+  const dark = !document.body.classList.contains("dark");
+  applyTheme(dark);
+  try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch {}
 };
 
 function add(parent, tag, text) {
@@ -360,7 +667,7 @@ function announce(id, message) {
 
 function timeUTC(value) {
   // SQLite sends naive UTC, whereas PostgreSQL may send an offset.
-  const instant = new Date(/[+-]\d\d:?\d\d$|Z$/i.test(value) ? value : value+"Z");
+  const instant = typeof value==="number"?new Date(value):new Date(/[+-]\d\d:?\d\d$|Z$/i.test(value) ? value : value+"Z");
   return instant.toISOString().slice(0,19).replace("T"," ")+" UTC";
 }
 
@@ -420,6 +727,24 @@ function renderService(service) {
     row.append(svg);
     row.title = service.samples+" samples · Latest readings (ms) "+series.join(", ");
     svg.setAttribute("aria-label", row.title);
+    const detail=add(row,"span","");
+    detail.className="chartDetails";
+    detail.id="reading-"+service.id;
+    row.setAttribute("aria-describedby",detail.id);
+    let index=series.length-1;
+    function describe(){
+      detail.textContent="Reading "+(index+1)+" of "+series.length+" · "+series[index]+" ms"+
+        ((service.failed_points||[]).includes(index)?" · Failed":"")+" · Use left and right arrows to inspect.";
+    }
+    describe();
+    row.addEventListener("keydown",e=>{
+      if(e.target!==row||!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;
+      e.preventDefault();
+      index=e.key==="Home"?0:e.key==="End"?series.length-1:
+        Math.max(0,Math.min(series.length-1,index+(e.key==="ArrowLeft"?-1:1)));
+      describe();
+      announce("changes",service.name+" · "+detail.textContent);
+    });
   }
   if(canEdit)manage(row,service);
   if (service.anomaly) add(row,"strong","Latency spike");
@@ -427,6 +752,7 @@ function renderService(service) {
 
 function startEditing(window) {
   editing = window.id;
+  $("repeatDays").disabled=$("occurrences").disabled=true;
   $("planLabel").textContent = "Edit maintenance";
   $("monitor").value = window.monitor_id;
   $("monitor").disabled = true;
@@ -439,11 +765,41 @@ function startEditing(window) {
 
 $("plan").onreset = () => {
   editing = null;
+  $("repeatDays").disabled=$("occurrences").disabled=false;
   $("monitor").disabled = false;
   $("planLabel").textContent = "Schedule maintenance";
   $("planPanel").open = false;
 };
 
+$("month").value=localInput(Date.now()/1000).slice(0,7);
+function calendar(windows,names){
+  $("calendar").hidden=pub;
+  if(pub)return;
+  const month=$("month").value;
+  const first=new Date(month+"-01T00:00:00");
+  const grid=$("monthGrid");
+  grid.replaceChildren();
+  $("dayAgenda").textContent="";
+  if(!Number.isFinite(first.getTime()))return;
+  for(const label of ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"])add(grid,"span",label);
+  for(let i=0;i<first.getDay();i++)add(grid,"span","");
+  for(let date=new Date(first);date.getMonth()===first.getMonth();){
+    const next=new Date(date);
+    next.setDate(next.getDate()+1);
+    const matches=windows.filter(w=>w.start*1000<next.getTime()&&w.end*1000>date.getTime());
+    const day=String(date.getDate());
+    if(matches.length){
+      const b=add(grid,"button",day+" •");
+      b.type="button";
+      b.setAttribute("aria-label",date.toLocaleDateString()+", "+matches.length+" maintenance windows");
+      b.onclick=()=>{
+        for(const item of grid.querySelectorAll("button"))item.setAttribute("aria-pressed",String(item===b));
+        $("dayAgenda").textContent=matches.map(w=>(names.get(w.monitor_id)||"Monitor")+" / "+localInput(w.start)+" / "+w.note).join(" · ");
+      };
+    }else add(grid,"span",day);
+    date=next;
+  }
+}
 function renderWindow(window, name) {
   const row = add($("windows"),"div","");
   row.className = "row";
@@ -475,6 +831,13 @@ function renderWindow(window, name) {
 }
 
 const filters = [...document.querySelectorAll("#health button")];
+document.addEventListener("keydown",event=>{
+  if(event.key!=="/" || event.ctrlKey || event.metaKey || event.altKey ||
+     event.target.closest("input,textarea,select,[contenteditable]") ||
+     !$("search").getClientRects().length || $("search").matches(":disabled")) return;
+  event.preventDefault();
+  $("search").focus();
+});
 function groupFor(state) {
   if (state === "Up") return "up";
   if (["Waiting","Maintenance","Disabled"].includes(state)) return "other";
@@ -506,7 +869,26 @@ $("clearFilters").onclick = () => {
   filters[0].click();
 };
 
+$("localExample").onclick=()=>{
+  if (!canEdit || editId!==null) return;
+  $("addPanel").open=true;
+  if (!$("name").value && !$("url").value) {
+    $("name").value="Local API";
+    $("url").value="http://api:8000/health";
+    $("kind").value="http";
+    $("interval").value="30";
+    $("kind").onchange();
+  }
+  $("name").focus();
+};
 function updateOverview(rows) {
+  $("firstRun").hidden = !canEdit || (rows.length>0 && !(rows.length===1 && rows[0].name==="Local API"));
+  $("localExample").hidden = rows.length>0;
+  $("stepHint").textContent = !rows.length
+    ? "1 / 3   Using Docker? Fill the example, review the address, then choose Create."
+    : rows[0].state==="Up"
+      ? "3 / 3   Local API is up. Configure a channel and test outage and recovery delivery before relying on alerts."
+      : "2 / 3   Waiting for Local API to report Up. Check docker compose logs worker if it stays here.";
   $("filters").hidden = !rows.length;
   for (const button of filters) {
     const group = button.dataset.group;
@@ -526,11 +908,20 @@ function updateOverview(rows) {
   $("guide").hidden = !tip;
 }
 
+$("sortBy").onchange = () => refresh();
 function render(data) {
   const order=["Down","Stale","Warning","Slow","Waiting","Up","Maintenance","Disabled"];
-  const rows = data.services.sort((a,b)=>order.indexOf(a.state)-order.indexOf(b.state));
+  const rows = [...data.services].sort((a,b)=>{
+    switch ($("sortBy").value) {
+      case "name": return a.name.localeCompare(b.name);
+      case "latency": return (b.latency ?? -1)-(a.latency ?? -1);
+      case "uptime": return (a.uptime ?? 101)-(b.uptime ?? 101);
+      default: return order.indexOf(a.state)-order.indexOf(b.state);
+    }
+  });
   $("assistant").hidden=!(admin&&data.assistant_enabled);
   $("diagnostics").hidden=!admin;
+  $("batchPanel").hidden=!canEdit;
   const names = new Map(rows.map(s => [s.id,s.name]));
   const changed = rows.filter(s => previousStates.has(s.id) && previousStates.get(s.id)!==s.state);
   announce("changes",changed.map(s => s.name+" "+s.state).join(", "));
@@ -550,20 +941,42 @@ function render(data) {
     add(notice,"small",s.decision?.replace(s.name+" ","")||"Awaiting next check");
   }
   $("open").hidden=!$("open").childElementCount;
-  rows.forEach(renderService);
+  const changes = new Set(changed.map(service=>service.id));
+  rows.forEach(service=>{
+    renderService(service);
+    if(changes.has(service.id)) $("list").lastElementChild.classList.add("changed");
+  });
+  const counts = {up:0,attention:0,other:0};
+  for(const service of rows) counts[groupFor(service.state)]++;
+  Object.values(counts).forEach((count,index)=>{
+    const segment = $("mix").children[index];
+    segment.hidden = !count;
+    segment.style.flexGrow = String(count);
+  });
   if (!pub) updateOverview(rows);
   if (canEdit && choices !== JSON.stringify([...names])) {
+    for(const id of ["replayMonitor","policyMonitor"]){
+      const select=$(id),value=select.value;
+      select.replaceChildren();
+      for(const [mid,name] of names)add(select,"option",name).value=mid;
+      if(names.has(Number(value)))select.value=value;
+    }
     const previous = $("monitor").value;
     $("monitor").replaceChildren();
     for (const [id,name] of names) add($("monitor"),"option",name+" (#"+id+")").value = id;
     if (names.has(Number(previous))) $("monitor").value = previous;
     choices = JSON.stringify([...names]);
   }
-  $("planPanel").hidden = !canEdit || !rows.length;
+  $("replayPanel").hidden=$("planPanel").hidden = !canEdit || !rows.length;
   for (const event of data.events) {
     const name = names.get(event.monitor_id) || "Monitor";
-    add($("history"),"div",name+" · "+event.severity+" "+event.kind+" · "+timeUTC(event.created_at)).className = "row";
+    add($("history"),"div",name+" · "+event.severity+" "+event.kind+" · "+timeUTC(event.created_at)+
+      (event.incident_id?" · #"+event.incident_id:"")+(event.explanation?" · "+event.explanation:"")).className = "row";
   }
+  $("month").onchange=()=>calendar(data.maintenance,names);
+  $("calendar").ontoggle=()=>{if($("calendar").open)calendar(data.maintenance,names)};
+  if(!pub)$("calendar").hidden=false;
+  if($("calendar").open)calendar(data.maintenance,names);
   for (const window of data.maintenance) renderWindow(window,names.get(window.monitor_id) || "Monitor");
   for (const id of ["history","windows"]) {
     if (!$(id).childElementCount) add($(id),"div","No entries").className = "row";
@@ -575,10 +988,25 @@ function render(data) {
 
 function lock(message) {
   clearTimeout(expiryTimer);
+  for(const id of ["policyMonitor","policyText","replayMonitor","replaySummary","replayEvents"])$(id).replaceChildren();
+  $("replayForm").reset();
+  $("replayPanel").open=false;
+  $("opsHealth").hidden=true;
+  $("opsHealth").replaceChildren();
+  $("opsNotice").replaceChildren();
+  $("destination").reset();
+  $("batchPanel").open=false;
+  $("calendar").open=false;
+  $("calendar").ontoggle=$("month").onchange=null;
+  $("monthGrid").replaceChildren();
+  $("dayAgenda").textContent="";
+  $("configFile").value="";
+  for(const id of ["members","batchResult","destResult","fileResult"])$(id).replaceChildren();
   credentials=null; admin=false; snapshot="";
   $("retry").hidden=$("diagnostics").hidden=$("assistant").hidden=true;
   $("content").disabled=false;
-  for(const id of ["role","open","setup","deliveries","token"])$(id).replaceChildren();
+  for(const id of ["role","open","setup","deliveries","routes","token","backupChoice","backupResult"])$(id).replaceChildren();
+  $("restoreBackup").disabled=true;
   generation++;
   canEdit = false;
   choices = "";
@@ -618,7 +1046,7 @@ async function refresh() {
   if (!pub && !credentials) return;
   const current = generation;
   const id = ++refreshId;
-  const path = pub ? "/public/status" : "/api/v1/dashboard?days="+$("days").value;
+  const path = pub ? "/public"+location.pathname : "/api/v1/dashboard?days="+$("days").value;
   try {
     const data = await (await request(path)).json();
     if (id !== refreshId || current !== generation) return;
@@ -630,6 +1058,7 @@ async function refresh() {
     announce("error","");
   } catch (error) {
     if (id !== refreshId || current !== generation) return;
+    unavailable();
     $("retry").hidden=false;
     $("token").replaceChildren();
     if(!pub && credentials && snapshot===path){
@@ -690,6 +1119,35 @@ $("logout").onclick = async () => {
   }
 };
 
+$("makePolicy").onclick=async()=>{
+  const session=generation;
+  if(!admin||!$("policyMonitor").value)return;
+  try{
+    const data=await (await request("/api/v1/admin/policy-preview/"+$("policyMonitor").value)).json();
+    if(session===generation)$("policyText").textContent=JSON.stringify(data);
+  }catch(e){if(session===generation)$("policyText").textContent=e.message}
+};
+$("policyMonitor").onchange=()=>{$("policyText").textContent=""};
+$("replayForm").oninput=()=>{$("replayEvents").replaceChildren();$("replaySummary").textContent=""};
+$("replayForm").onsubmit=async e=>{
+  e.preventDefault();
+  const session=generation,mid=$("replayMonitor").value;
+  const params=new URLSearchParams({days:$("replayDays").value});
+  for(const [id,key] of [["Confirm","confirmations"],["Recover","recovery"],["Episodes","episodes"],["Window","window_seconds"]]){
+    const value=$("replay"+id).value;if(value)params.set(key,value);
+  }
+  $("replayEvents").replaceChildren();
+  $("replaySummary").textContent="Replaying recorded checks…";
+  try{
+    const data=await (await request("/api/v1/monitors/"+mid+"/replay?"+params)).json();
+    if(session!==generation||mid!==$("replayMonitor").value)return;
+    $("replaySummary").textContent=data.samples?data.samples+" samples · "+data.opened+" openings · "+data.transitions+" transitions · "+
+      data.confirmations+" to open / "+data.recovery+" to recover"+(data.group?" · Group "+data.group:"")+
+      (data.episodes?" · "+data.episodes+" outages in "+data.window_seconds+"s":"")+(data.ratio?" · Ratio "+data.ratio.join("/"):""):
+      "No eligible samples. Choose another period.";
+    for(const item of data.events)add($("replayEvents"),"li",timeUTC(item.at)+" · "+item.kind+" · "+item.reason);
+  }catch(err){if(session===generation)$("replaySummary").textContent=err.message}
+};
 $("rulePreview").onsubmit = event => event.preventDefault();
 $("rulePreview").oninput = () => {
   const name = $("ruleName").value;
@@ -703,7 +1161,7 @@ $("create").onsubmit = async event => {
   const current = generation;
   try {
     await request("/api/v1/monitors"+(editId?"/"+editId:""), {method:editId?"PATCH":"POST",body:JSON.stringify({
-      probe_kind:$("kind").value||null,slow_ms:Number($("slow").value)||null,
+      group_name:$("groupName").value,tags:splitTags($("tags").value),probe_kind:$("kind").value||null,slow_ms:Number($("slow").value)||null,
       grace_seconds:$("kind").value==="heartbeat"&&$("grace").value!==""?Number($("grace").value):null,
       name:editId?undefined:$("name").value, target_url:$("url").value, interval_seconds:Number($("interval").value)
     })});
@@ -723,7 +1181,7 @@ $("plan").onsubmit = async event => {
   try {
     await request(path, {method:editing?"PATCH":"POST",body:JSON.stringify({
       start:new Date($("start").value).getTime()/1000, end:new Date($("end").value).getTime()/1000,
-      note:$("noteText").value
+      note:$("noteText").value,...(editing?{}:{repeat_days:Number($("repeatDays").value),occurrences:Number($("occurrences").value)})
     })});
     if (current !== generation) return;
     $("plan").reset();
@@ -760,7 +1218,145 @@ $("ask").onsubmit = async event => {
     if (current === generation) $("answer").textContent = error.message;
   }
 };
+const splitTags=value=>value.split(",").map(t=>t.trim()).filter(Boolean);
+const batchFilter=()=>{
+  for(const label of $("members").children)label.hidden=!label.textContent.toLowerCase().includes($("batchFilter").value.toLowerCase());
+};
+$("batchFilter").oninput=batchFilter;
+$("selectVisible").onclick=()=>{
+  for(const label of $("members").children)label.firstChild.checked=!label.hidden;
+};
+async function loadMembers(){
+  const session=generation;
+  try{
+    const data=await (await request("/api/v1/monitors")).json();
+    if(session!==generation)return;
+    $("members").replaceChildren();
+    for(const m of data){
+      const label=add($("members"),"label","");
+      Object.assign(add(label,"input",""),{type:"checkbox",value:m.id});
+      label.append(m.name+" / "+(m.group_name||"Ungrouped")+" / "+(m.tags||[]).join(", ")+(m.enabled?"":" (paused)"));
+    }
+    batchFilter();
+  }catch(e){$("batchResult").textContent=e.message}
+}
+$("batchPanel").ontoggle=()=>{if($("batchPanel").open)loadMembers()};
+$("batch").onsubmit=async e=>{
+  e.preventDefault();
+  const ids=[...$("members").querySelectorAll("input:checked")].filter(n=>!n.parentNode.hidden).map(n=>Number(n.value));
+  const op=$("operation").value,value=$("batchValue").value;
+  if(!ids.length){$("batchResult").textContent="Select at least one visible monitor.";return}
+  if(!confirm("Apply "+op+" to "+ids.length+" monitors?"))return;
+  const change=op==="group"?{group_name:value}:op==="tags"?{tags:splitTags(value)}:{enabled:op==="resume"};
+  try{
+    await request("/api/v1/monitor-batch",{method:"POST",body:JSON.stringify({ids,...change})});
+    $("batchResult").textContent="Updated "+ids.length+" monitors.";
+    await loadMembers();await refresh();
+  }catch(err){$("batchResult").textContent=err.message}
+};
+const configPath="/api/v1/admin/monitor-config";
+$("exportMonitors").onclick=async()=>{
+  const session=generation;
+  try{
+    const blob=await (await request(configPath)).blob();
+    if(session!==generation)return;
+    const link=document.createElement("a");
+    link.href=URL.createObjectURL(blob);link.download="pulsewatch-monitors.json";link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  }catch(e){$("fileResult").textContent=e.message}
+};
+$("importMonitors").onclick=async()=>{
+  const file=$("configFile").files[0],session=generation;
+  try{
+    if(!file||file.size>4000000)throw Error("Choose a JSON file up to 4 MB.");
+    const body=await file.text();
+    if(session!==generation||!confirm("Import monitors from "+file.name+"?"))return;
+    const data=await (await request(configPath,{method:"POST",body})).json();
+    $("fileResult").textContent="Imported "+data.created+" monitors.";await refresh();
+  }catch(e){$("fileResult").textContent=e.message}
+};
+const providers={webhook:["url"],slack:["url"],discord:["url"],teams:["url"],ntfy:["url"],gotify:["url","token"],telegram:["token","chat_id"],pagerduty:["token"],email:["host","port","sender","recipient","username","password","starttls"]};
+let destinationId=null;
+for(const kind of Object.keys(providers))add($("provider"),"option",kind).value=kind;
+function showStep(id,focus=true){
+  for(const step of ["connectStep","routingStep","reviewStep"])$(step).hidden=step!==id;
+  if(focus)$(id).querySelector("input,select,button").focus();
+}
+function validStep(id){
+  for(const input of $(id).querySelectorAll("input,select"))if(!input.reportValidity())return false;
+  return true;
+}
+$("nextRouting").onclick=()=>{if(validStep("connectStep"))showStep("routingStep")};
+$("backConnect").onclick=()=>showStep("connectStep");
+$("backRouting").onclick=()=>showStep("routingStep");
+$("nextReview").onclick=()=>{
+  if(!validStep("routingStep"))return;
+  const data=new FormData($("destination"));
+  try{new Intl.DateTimeFormat("en",{timeZone:data.get("quiet_timezone")})}
+  catch{announce("destResult","Enter a valid time zone, for example UTC.");return}
+  $("destResult").textContent="";
+  $("routeSummary").textContent=data.get("name")+" · "+data.get("kind")+" · Minimum severity: "+data.get("min_severity")+
+    " · Reminder minutes: "+data.get("repeat_minutes")+" · Escalation minutes: "+data.get("escalate_minutes")+
+    " · Quiet hours: "+$("quietFrom").value+"–"+$("quietTo").value+" "+data.get("quiet_timezone")+
+    ($("bypass").checked?" · Critical alerts bypass quiet hours.":"");
+  showStep("reviewStep");
+};
+function providerFields(kind){
+  $("providerHelp").textContent=kind==="email"?"Use an SMTP host with TLS on port 465 or STARTTLS on 587.":
+    kind==="telegram"?"Enter a bot token and chat ID.":kind==="pagerduty"?"Use an Events API routing key. A test can open an incident.":
+    "Enter the full HTTPS destination. It will be stored encrypted.";
+  $("providerFields").replaceChildren();
+  for(const key of providers[kind]){
+    const input=add(add($("providerFields"),"label",key),"input","");
+    input.name=key;
+    input.type=key==="starttls"?"checkbox":key==="port"?"number":["url","token","password"].includes(key)?"password":"text";
+    if(key==="port")Object.assign(input,{value:465,min:1,max:65535});
+    if(key==="url"){input.pattern="https://.+";input.title="Use an HTTPS destination"}
+    if(key==="sender"||key==="recipient")input.type="email";
+    input.required=!["username","password","starttls"].includes(key);
+  }
+}
+$("provider").onchange=()=>providerFields($("provider").value);
+$("provider").onchange();
+$("destination").onreset=()=>{showStep("connectStep",false);$("destResult").textContent="";destinationId=null;providerFields("webhook");$("saveDest").textContent="Create destination"};
+$("destination").onsubmit=async e=>{
+  e.preventDefault();
+  if(!$("connectStep").hidden){$("nextRouting").click();return}
+  if(!$("routingStep").hidden){$("nextReview").click();return}
+  const data=Object.fromEntries(new FormData(e.target));
+  [data.quiet_start,data.quiet_start_minute]=$("quietFrom").value.split(":").map(Number);
+  [data.quiet_end,data.quiet_end_minute]=$("quietTo").value.split(":").map(Number);
+  data.critical_bypass=$("bypass").checked;
+  if(data.kind==="email")data.starttls=!!data.starttls;
+  try{
+    await request("/api/v1/admin/channels"+(destinationId?"/"+destinationId:""),{method:destinationId?"PUT":"POST",body:JSON.stringify(data)});
+    e.target.reset();$("destResult").textContent="Destination saved.";$("manageChannels").click();
+  }catch(err){showStep("connectStep");$("destResult").textContent=err.message}
+};
 if (pub) {
+  const url=location.pathname.replace(/^\/status/,"/subscriptions");
+  request(url).then(r=>r.json()).then(data=>{
+    if(!data.enabled)return;
+    const details=add($("title").parentElement,"details","");
+    add(details,"summary","Email updates");
+    const form=add(details,"form","");
+    const action=add(add(form,"label","Action"),"select","");
+    for(const op of ["subscribe","unsubscribe"])add(action,"option",op).value=op;
+    const email=add(add(form,"label","Email"),"input","");
+    email.type="email";email.required=true;
+    const code=add(add(form,"label","Confirmation code (leave blank to request one)"),"input","");
+    add(form,"button","Submit");
+    const result=add(form,"output","");
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      try{
+        const response=await request(url,{method:"POST",body:JSON.stringify({action:action.value,address:email.value,code:code.value.trim()})});
+        result.textContent=(await response.json()).message;code.value="";
+      }catch(err){result.textContent=err.message}
+    };
+  }).catch(()=>{});
+  const feed=add($("title").parentElement,"a","Subscribe via RSS");
+  feed.href=location.pathname.replace(/^\/status/,"/feeds");
   $("title").textContent="Public status";
   $("legend").textContent = "Last 30 days · Uptime by reported sample";
   announce("note","Loading public status…");

@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.0.0 · Explainable alerts and safer operations
+
+- Added historical alert-rule replay, incident explanations and delivery timelines.
+- Added policy previews, restore rehearsals and stronger onboarding guidance.
+- Added accessible dashboard controls and responsive setup links.
+- Added migration coverage from the v2.5.0 schema.
+
 ## 2.5.0 · Reliable monitoring and clearer incident workflows
 
 - Add a flapping simulation that recovers below the default incident threshold, with backend parity checks.

@@ -1,6 +1,18 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, event
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    event,
+)
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.database import Base
@@ -12,6 +24,8 @@ def utcnow() -> datetime:
 
 class Monitor(Base):
     __tablename__ = "monitors"
+    group_name: Mapped[str | None]
+    tags: Mapped[list[str] | None] = mapped_column(JSON)
     probe_kind: Mapped[str | None]
     slow_ms: Mapped[float | None]
     heartbeat_digest: Mapped[str | None]
@@ -96,6 +110,8 @@ class Lease(Base):
 
 
 class Event(Base):
+    explanation: Mapped[str | None]
+    incident_id: Mapped[int | None]
     __tablename__ = "events"
     id: Mapped[int] = mapped_column(primary_key=True)
     monitor_id: Mapped[int] = mapped_column(ForeignKey("monitors.id", ondelete="CASCADE"), index=True)
@@ -105,6 +121,7 @@ class Event(Base):
 
 
 class Delivery(Base):
+    timeline: Mapped[list[dict] | None] = mapped_column(JSON)
     __tablename__ = "deliveries"
     retry_started: Mapped[float | None]
     deferred: Mapped[bool | None]
@@ -126,6 +143,14 @@ class Delivery(Base):
     body: Mapped[str]
     due: Mapped[float] = mapped_column(index=True)
     attempts: Mapped[int] = mapped_column(default=0)
+
+
+class Subscriber(Base):
+    __tablename__ = "subscribers"
+    key: Mapped[str] = mapped_column(primary_key=True)
+    page: Mapped[str]
+    encrypted: Mapped[str]
+    cursor: Mapped[int]
 
 
 class Channel(Base):

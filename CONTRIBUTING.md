@@ -32,3 +32,16 @@ database type, smallest reproducer and expected versus observed behavior.
 Open a focused pull request with a regression test. Include a screenshot for
 dashboard changes and document any new environment settings. Good starting
 points include accessibility improvements and additional notification provider tests.
+
+### Reproduce alert decisions
+
+With the development dependencies and Node installed, run from the repository root
+using the disposable test database defaults.
+
+```sh
+node tests/demo.cjs
+python -m pytest -q tests/test_explain.py tests/test_trust.py::test_simulator_decisions tests/test_trust.py::test_retry_and_crash_key
+```
+
+Keep a failing sequence of sample times, response codes and expected transitions
+when reporting a mismatch. Remove credentials and private URLs.

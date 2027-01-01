@@ -104,6 +104,44 @@ def test_transport(monkeypatch, kind):
         post.assert_called_once()
 
 
+@pytest.mark.parametrize("kind", ["ntfy", "gotify"])
+def test_private_push(monkeypatch, kind):
+    post = Mock()
+    monkeypatch.setattr(httpx.Client, "post", post)
+    dest = notify.Destination(kind=kind, url="https://push.example.org/message", token="private")
+    notify.send(dest, "Down → Up")
+    args, kwargs = post.call_args
+    assert args == (dest.url,)
+    assert kwargs["headers"] == {"Authorization": "Bearer private"}
+    if kind == "gotify":
+        assert kwargs["json"]["message"] == "Down → Up"
+        with pytest.raises(notify.ChannelError):
+            dest.model_copy(update={"token": ""}).validate_route()
+    else:
+        assert kwargs["content"].decode() == "Down → Up"
+
+
+def test_named_pages(client, monkeypatch):
+    from app.config import StatusPage
+
+    a, b = add(client, "Store"), add(client, "Billing")
+    push(client, a, 503)
+    push(client, b, 200)
+    monkeypatch.setattr(
+        settings,
+        "public_pages",
+        {"shop": StatusPage(brand="Shop", ids=[a]), "pay": StatusPage(brand="Payments", ids=[b])},
+    )
+    for slug, name, brand in [("shop", "Store", "Shop"), ("pay", "Billing", "Payments")]:
+        assert client.get("/status/" + slug).status_code == 200
+        data = client.get("/public/status/" + slug).json()
+        assert data["brand"] == brand
+        assert [s["name"] for s in data["services"]] == [name]
+    assert client.get("/public/status/missing").status_code == 404
+    assert client.get("/public/status").status_code == 404
+    assert client.delete(f"{base}/monitors/{a}").status_code == 409
+
+
 def test_report(client, monkeypatch):
     mid = add(client, "=SUM(1)")
     add(client, "hidden")

@@ -28,7 +28,7 @@ on one machine or share PostgreSQL across workers.
 
 [Browser simulation screenshot](docs/dashboard.png) · [Sample public status page](https://naninetha05.github.io/pulsewatch-monitoring/#status)
 
-## 2.5.0 review build
+## PulseWatch 3.0.0
 
 A worker should keep checking your store even when another endpoint drips data or eight services enter maintenance. This build bounds probe time, excludes active maintenance before assigning work and reports overdue checks separately from process health.
 
@@ -39,7 +39,19 @@ A worker should keep checking your store even when another endpoint drips data o
 
 ## First check with Docker
 
-For the unreleased 2.5.0 candidate, check out `release/v2.5.0` after cloning and before running the helper. The default branch contains the current stable release.
+### Recommended deployment · Docker Compose
+
+From a fresh checkout with Docker running and Python 3.12 or 3.13 installed, run one command.
+
+```sh
+python quickstart.py
+```
+
+This generates private secrets, builds the image, runs migrations, starts PostgreSQL,
+the API and a worker, and verifies an example monitor. It refuses to overwrite an
+existing configuration. See the prerequisites and recovery instructions below.
+
+#### Prerequisites and verification
 
 Your first trial has three milestones. Confirm a scheduled check, configure a notification channel, then verify that an outage and recovery reach your destination. Follow [the first alert walkthrough](FIRST_ALERT.md). A green monitor alone does not confirm notifications.
 
@@ -68,6 +80,21 @@ Keep `.env` private and back it up with your database. Stop with `docker compose
 is missing, add it using `http://api:8000/health` and a 30-second interval. For your own targets
 copy the bundled policy to `policy.json`, set `PULSEWATCH_POLICY_FILE=./policy.json` in `.env`,
 follow the [operations guide](OPERATIONS.md) and recreate the worker with `docker compose up -d --force-recreate worker`.
+
+### Alternative without host Python
+
+In a fresh checkout with Docker Desktop and port 8000 free, use a clean shell
+without Compose, PulseWatch or Postgres overrides. On Linux add
+`--user "$(id -u):$(id -g)"` after `--rm` for private file ownership.
+
+```sh
+docker compose -f bootstrap.yaml run --rm init
+docker compose up --build -d --wait
+```
+
+Stop on errors. The initializer refuses an existing .env. Sign in at
+http://127.0.0.1:8000 with PULSEWATCH_API_KEY from .env. Choose **Fill Docker
+example**, then **Create**. Wait for Local API to show Up. Back up .env privately.
 
 ## Start locally
 
@@ -100,7 +127,7 @@ Start the worker from the same directory with
 The first sample should arrive within a few seconds. Repeat --allow for other
 approved endpoints. Use --once for one pass over due checks.
 
-### Docker Compose and cloud
+### Deployment choices
 
 Use the private .env above. Copy `deploy/ci.json` to `policy.json` for a local health
 check and add `PULSEWATCH_POLICY_FILE=./policy.json` to .env. The default policy
@@ -111,25 +138,25 @@ Compose uses its own PostgreSQL volume. Preserve existing passwords on upgrade.
 | Environment | Included | Operator supplies |
 |---|---|---|
 | Python | Separate API and worker commands | Migration, supervision, private policy and backups |
-| Compose | PostgreSQL, migration, API and supervised worker | Secrets, approved targets and external alert receiver |
-| Helm | Migration Job, API and worker pods | PostgreSQL, image digest, credentials and optional policy Secret |
-| Render Blueprint | Paid web service, worker and shared PostgreSQL | Encryption key, policy JSON and a verified database migration plan |
+| **Docker Compose (recommended)** | PostgreSQL, migration, API and supervised worker | Secrets, approved targets and external alert receiver |
+| Helm (advanced) | Migration Job, API and worker pods | PostgreSQL, image digest, credentials and optional policy Secret |
+| Render Blueprint (advanced) | Paid web service, worker and shared PostgreSQL | Encryption key, policy JSON and a verified database migration plan |
 
 PulseWatch includes a [Docker quickstart](#first-check-with-docker), dashboard search and health filters, and a [browser alert simulator](https://naninetha05.github.io/pulsewatch-monitoring/alerts.html).
 The dashboard also includes a [recurring outage rule preview](OPERATIONS.md#community-alert-rules) and UTC timestamps in recurring alerts.
 For example, three separate 503s in one hour can trigger an alert even if every retry succeeds. The notification lists when each outage began.
-Use matching API and worker versions. Planned tag after release approval is `ghcr.io/naninetha05/pulsewatch-monitoring:v2.5.0`.
+Use matching API and worker versions. Pin both services to the same release tag.
 Read the [upgrade and deployment guide](OPERATIONS.md) before switching versions.
 
 ## Feature matrix
 
 | Area | Available | Limits |
 |---|---|---|
-| Probes | HTTP GET/POST, headers, keyword, top-level JSON assertions, host ICMP, TCP, DNS A/AAAA, TLS and domain expiry, heartbeat | Exact operator policy, ICMP requires a host ping utility, no regional quorum |
+| Probes | HTTP GET/POST, headers, keyword, nested JSON assertions, WebSocket handshake, Docker inspect, HTTP/SOCKS5 proxies, host ICMP, TCP, DNS A/AAAA, TLS and domain expiry, heartbeat | Exact operator policy, ICMP requires a host ping utility, no regional quorum |
 | Detection | Two consecutive unhealthy samples by default, optional failure ratio, configurable recovery | Staleness needs a running worker and external watchdog |
-| Alerts | HTTPS webhooks, Slack, Discord, Telegram, SMTP, quiet hours and reminders | Configure channels separately. Delivery can repeat after a transport failure |
+| Alerts | HTTPS webhooks, Slack, Discord, Telegram, SMTP, Teams, PagerDuty, Gotify, ntfy, quiet hours and reminders | Configure channels separately. Delivery can repeat after a transport failure |
 | Access | Admin, editor, viewer, expiring keys and TOTP sessions | Per-process quotas, TLS and trusted proxy configuration are external |
-| Reports | Hourly totals, recent chart, CSV and one optional public status page | Sample-based uptime, new maintenance samples are excluded |
+| Reports | Hourly totals, recent chart, CSV and multiple public status pages with RSS and opt-in email | Sample-based uptime, new maintenance samples are excluded |
 
 ## What a result means
 
@@ -151,14 +178,6 @@ with at least five samples. RDAP only permits same-origin HTTPS redirects.
 ## Architecture
 
 ![Approved targets feed worker checks and external senders submit API samples. Storage feeds reporting and notification delivery.](docs/architecture.svg)
-
-## Choosing a monitoring tool
-
-| Project | A workflow to try |
-|---|---|
-| [PulseWatch](OPERATIONS.md) | Combine a Python API, external heartbeat senders and operator-approved probes. |
-| [Uptime Kuma](https://github.com/louislam/uptime-kuma#features) | Monitor ping and Docker containers, or host multiple status pages. |
-| [Prometheus Blackbox Exporter](https://github.com/prometheus/blackbox_exporter) | Collect HTTP, ICMP or gRPC probe metrics for Prometheus. |
 
 Read [Operations](OPERATIONS.md) for account roles, alert delivery, check policies,
 migration, reporting and monitoring limits. See [Contributing](CONTRIBUTING.md)

@@ -1,6 +1,7 @@
 """Probe only endpoints approved in the local, operator-controlled worker policy."""
 
 import math
+import re
 import socket
 import ssl
 import time
@@ -15,7 +16,7 @@ import dns.resolver
 import httpx
 from pydantic import BaseModel, Field, model_validator
 
-from app.http_pool import addresses, deadline, http_client, remaining
+from app.http_pool import Transport, addresses, deadline, http_client, remaining
 from app.schemas import MetricIn
 
 
@@ -30,11 +31,15 @@ def _status_range(value: int | str) -> tuple[int, int]:
 
 
 class Policy(BaseModel):
-    kind: Literal["http", "tcp", "dns", "tls", "domain", "heartbeat", "icmp"] = "http"
+    kind: Literal["http", "tcp", "dns", "tls", "domain", "heartbeat", "icmp", "docker", "websocket"] = "http"
     method: Literal["GET", "POST"] = "GET"
     body: str | None = None
     headers: dict[str, str] = {}
     keyword: str = ""
+    forbidden_keyword: str = ""
+    content_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    proxy: str | None = None
+    json_path_equals: dict[str, str | int | float | bool | None] = {}
     json_equals: dict[str, str | int | float | bool | None] = {}
     timeout: float = Field(default=5, gt=0, le=15)
     retries: int = Field(default=0, ge=0, le=2)
@@ -43,12 +48,26 @@ class Policy(BaseModel):
     accepted: list[int | str] | None = Field(default=None, min_length=1)
     record_type: Literal["A", "AAAA"] = "A"
     expected_answer: str | None = None
+    tcp_protocol: Literal["connect", "redis", "postgres"] = "connect"
     bootstrap: bool = False
     alternates: dict[str, "Policy"] = {}
     redirects: list[str] = Field(default_factory=list, max_length=5)
 
     @model_validator(mode="after")
     def validate_values(self) -> "Policy":
+        for path in self.json_path_equals:
+            if not re.fullmatch(r"\$(?:\.[\w-]+|\[\d{1,6}\]){1,32}", path) or self.kind != "http":
+                raise ValueError("Use HTTP paths such as $.items[0].ready")
+        if self.proxy and (
+            self.kind != "http"
+            or urlsplit(self.proxy).scheme not in ("http", "socks5")
+            or not urlsplit(self.proxy).hostname
+        ):
+            raise ValueError("Use an HTTP or SOCKS5 proxy for HTTP checks")
+        if self.tcp_protocol != "connect" and self.kind != "tcp":
+            raise ValueError("Protocol checks require a TCP policy")
+        if self.kind != "http" and (self.forbidden_keyword or self.content_sha256):
+            raise ValueError("Content checks require an HTTP target")
         if any(v.kind != k or v.alternates for k, v in self.alternates.items()):
             raise ValueError("Alternate approvals must match the probe kind")
         for url in self.redirects:
@@ -139,6 +158,13 @@ def _registry_url(host: str, timeout: float) -> str:
 
 
 def _http(url: str, policy: Policy) -> ProbeResult:
+    if not policy.proxy:
+        return _request(url, policy, http_client())
+    with httpx.Client(transport=Transport(policy.proxy), trust_env=False) as client:
+        return _request(url, policy, client)
+
+
+def _request(url: str, policy: Policy, client: httpx.Client) -> ProbeResult:
     import zlib
 
     limit = 1048576
@@ -146,7 +172,7 @@ def _http(url: str, policy: Policy) -> ProbeResult:
         headers = {"Accept-Encoding": "identity"}
         if not hop:
             headers.update(policy.headers)
-        with http_client().stream(
+        with client.stream(
             policy.method, url, timeout=policy.timeout, headers=headers, content=policy.body
         ) as response:
             status = response.status_code
@@ -164,7 +190,13 @@ def _http(url: str, policy: Policy) -> ProbeResult:
                 continue
             if not policy.accepts(status):
                 return ProbeResult("down", f"Unexpected HTTP {status}", status)
-            if policy.keyword or policy.json_equals:
+            if (
+                policy.keyword
+                or policy.json_path_equals
+                or policy.json_equals
+                or policy.forbidden_keyword
+                or policy.content_sha256
+            ):
                 content = bytearray()
                 encoding = response.headers.get("content-encoding", "identity")
                 encoding = encoding.lower() if isinstance(encoding, str) else "identity"
@@ -178,9 +210,19 @@ def _http(url: str, policy: Policy) -> ProbeResult:
                     content.extend(decoder.decompress(chunk, limit - len(content)) if decoder else chunk)
                     if len(content) >= limit or raw >= limit:
                         break
+                if policy.forbidden_keyword or policy.content_sha256:
+                    if raw >= limit or len(content) >= limit or (decoder and (not decoder.eof or decoder.unused_data)):
+                        return ProbeResult("down", "Cannot verify complete response", status)
+                    if policy.forbidden_keyword and policy.forbidden_keyword.encode() in content:
+                        return ProbeResult("down", "Forbidden text detected", status)
+                    if policy.content_sha256:
+                        import hashlib
+
+                        if hashlib.sha256(content).hexdigest() != policy.content_sha256:
+                            return ProbeResult("down", "Response content changed", status)
                 if policy.keyword.encode() not in content:
                     return ProbeResult("down", "Required keyword missing from response", status)
-                if policy.json_equals:
+                if policy.json_equals or policy.json_path_equals:
                     import json
 
                     if raw >= limit or len(content) >= limit or (decoder and not decoder.eof):
@@ -189,6 +231,17 @@ def _http(url: str, policy: Policy) -> ProbeResult:
                         value = json.loads(content)
                     except ValueError:
                         return ProbeResult("down", "Invalid JSON", status)
+                    for path, wanted in policy.json_path_equals.items():
+                        current = value
+                        for field, index in re.findall(r"\.([\w-]+)|\[(\d+)\]", path):
+                            if field and isinstance(current, dict) and field in current:
+                                current = current[field]
+                            elif index and isinstance(current, list) and int(index) < len(current):
+                                current = current[int(index)]
+                            else:
+                                return ProbeResult("down", "JSON path missing", status)
+                        if type(current) is not type(wanted) or current != wanted:
+                            return ProbeResult("down", "JSON path mismatch", status)
                     for key, expected in policy.json_equals.items():
                         if (
                             not isinstance(value, dict)
@@ -213,6 +266,51 @@ def check(url: str, p: Policy) -> ProbeResult:
     if not host:
         return ProbeResult("down", "Missing target host")
     port = target.port or (443 if target.scheme == "https" else 80)
+    if p.kind == "docker":
+        import json
+
+        if not re.fullmatch(r"/(?:v\d+\.\d+/)?containers/[\w.-]+/json", target.path):
+            raise ValueError("Expected container inspect URL")
+        with http_client().stream(
+            "GET", url, headers={**p.headers, "Accept-Encoding": "identity"}, timeout=p.timeout
+        ) as response:
+            response.raise_for_status()
+            body = bytearray()
+            for chunk in response.iter_raw():
+                if len(body) + len(chunk) > 1048576:
+                    raise ValueError("Inspect response too large")
+                body.extend(chunk)
+            state = json.loads(body)["State"]
+            if state.get("Running") is not True or state.get("Paused") or state.get("Restarting"):
+                return ProbeResult("down", "Container not running")
+            if state.get("Health", {}).get("Status", "healthy") != "healthy":
+                return ProbeResult("down", "Container not healthy")
+            return ProbeResult("up", "Container running", 200)
+    if p.kind == "websocket":
+        import base64
+        import hashlib
+        import secrets
+
+        key = base64.b64encode(secrets.token_bytes(16)).decode()
+        accept = base64.b64encode(
+            hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode(), usedforsecurity=False).digest()
+        ).decode()
+        headers = {
+            **p.headers,
+            "Connection": "Upgrade",
+            "Upgrade": "websocket",
+            "Sec-WebSocket-Key": key,
+            "Sec-WebSocket-Version": "13",
+        }
+        with http_client().stream("GET", url, headers=headers, timeout=p.timeout) as response:
+            if (
+                response.status_code == 101
+                and response.headers.get("upgrade", "").lower() == "websocket"
+                and "upgrade" in response.headers.get("connection", "").lower().replace(" ", "").split(",")
+                and response.headers.get("sec-websocket-accept") == accept
+            ):
+                return ProbeResult("up", "WebSocket handshake", 101)
+            return ProbeResult("down", "Invalid WebSocket handshake", response.status_code)
     if p.kind == "icmp":
         import os
         import subprocess
@@ -248,6 +346,24 @@ def check(url: str, p: Policy) -> ProbeResult:
         with socket.create_connection((address, port), timeout=remaining(p.timeout)) as sock:
             sock.settimeout(remaining(p.timeout))
             if p.kind == "tcp":
+                if p.tcp_protocol == "postgres":
+                    # PostgreSQL SSLRequest. Both supported and unsupported are valid replies.
+                    sock.sendall(bytes.fromhex("0000000804d2162f"))
+                    if sock.recv(1) not in (b"S", b"N"):
+                        return ProbeResult("down", "Invalid PostgreSQL handshake")
+                    return ProbeResult("up", "PostgreSQL handshake received")
+                if p.tcp_protocol == "redis":
+                    sock.sendall(b"*1\r\n$4\r\nPING\r\n")
+                    pong = bytearray()
+                    while len(pong) < 7:
+                        sock.settimeout(remaining(p.timeout))
+                        chunk = sock.recv(7 - len(pong))
+                        if not chunk:
+                            break
+                        pong.extend(chunk)
+                    if pong != b"+PONG\r\n":
+                        return ProbeResult("down", "Redis PONG missing")
+                    return ProbeResult("up", "Redis PONG received")
                 return ProbeResult("up", "TCP connection established")
             with ssl.create_default_context().wrap_socket(sock, server_hostname=host) as tls:
                 expires = ssl.cert_time_to_seconds(str((tls.getpeercert() or {})["notAfter"]))

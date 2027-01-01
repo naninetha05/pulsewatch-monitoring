@@ -11,6 +11,7 @@ from pathlib import Path
 
 import httpx
 import uvicorn
+from cryptography.fernet import Fernet
 from playwright.sync_api import sync_playwright
 
 
@@ -27,8 +28,11 @@ def accessibility(page, label):
 with tempfile.TemporaryDirectory() as tmp:
     env = dict(
         os.environ,
+        PULSEWATCH_ENCRYPTION_KEY=Fernet.generate_key().decode(),
         PULSEWATCH_API_KEY="ci-browser",
+        PULSEWATCH_BACKUP_DIR=str(tmp),
         PULSEWATCH_PUBLIC_IDS="[1]",
+        PULSEWATCH_PUBLIC_PAGES='{"shop":{"brand":"Shop status","ids":[1]}}',
         PULSEWATCH_DATABASE_URL=f"sqlite:///{Path(tmp).as_posix()}/smoke.db",
     )
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], env=env, check=True)
@@ -73,11 +77,73 @@ with tempfile.TemporaryDirectory() as tmp:
             page.click("#login button")
             page.wait_for_selector("#list svg", timeout=7000)
             assert "Checkout API" in page.inner_text("#list")
+            page.locator("#opsHealth").filter(has_text="Database").wait_for(timeout=5000)
+            page.locator("#list .row:has(svg)").first.focus()
+            page.keyboard.press("ArrowLeft")
+            assert "Reading" in page.inner_text(".chartDetails:visible")
+            page.locator("#diagnostics").evaluate("el => el.open=true")
+            page.evaluate("document.fonts.ready")
+            page.click("#manageChannels")
+            page.get_by_text("No channels.", exact=False).wait_for(timeout=5000)
+            page.click("#composeChannel summary")
+            page.fill("#destination [name=name]", "ops")
+            page.fill("#providerFields [name=url]", "https://example.org/test")
+            page.click("#nextRouting")
+            page.click("#nextReview")
+            assert "example.org" not in page.inner_text("#routeSummary")
+            page.click("#saveDest")
+            page.locator("#destResult").filter(has_text="Destination saved").wait_for(timeout=5000)
+            page.click("#composeChannel summary")
+            page.click("#batchPanel summary")
+            page.fill("#batchFilter", "Catalog")
+            page.click("#selectVisible")
+            page.select_option("#operation", "group")
+            page.fill("#batchValue", "Retail")
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.click("#batch button")
+            page.locator("#members").filter(has_text="Retail").wait_for(timeout=5000)
+            page.click("#batchPanel summary")
+            page.click("#policyGuide summary")
+            page.click("#makePolicy")
+            page.locator("#policyText").filter(has_text="https://example.org/").wait_for(timeout=7000)
+            page.click("#policyGuide summary")
+            page.click("#backupPanel summary")
+            page.click("#createBackup")
+            page.locator("#backupResult").filter(has_text="Verified backup-").wait_for(timeout=7000)
+            page.click("#rehearse")
+            page.locator("#backupResult").filter(has_text="Restore verified").wait_for(timeout=7000)
+            page.click("#restoreBackup")
+            page.locator("#backupResult").filter(has_text="Verified restored-").wait_for(timeout=7000)
+            page.click("#backupPanel summary")
+            page.locator("#diagnostics").evaluate("el => el.open=false")
+            page.click("#planPanel summary")
+            page.select_option("#monitor", "1")
+            page.fill("#start", "2038-03-02T10:00")
+            page.fill("#end", "2038-03-02T11:00")
+            page.fill("#occurrences", "3")
+            page.fill("#noteText", "Rolling upgrade")
+            page.click("#plan button")
+            page.locator("#windowResult").filter(has_text="saved").wait_for(timeout=5000)
+            page.click("#calendar summary")
+            page.locator("#month").evaluate("el=>{el.value='2038-03';el.dispatchEvent(new Event('change'))}")
+            assert page.locator("#monthGrid button").count() == 3
+            page.locator("#monthGrid button").first.click()
+            assert "Rolling upgrade" in page.inner_text("#dayAgenda")
+            page.click("#calendar summary")
+            named = browser.new_page()
+            named.goto(url + "/status/shop")
+            named.locator("#list .row").first.wait_for(timeout=5000)
+            assert named.inner_text("#brand") == "Shop status"
+            assert named.get_by_text("Subscribe via RSS").get_attribute("href") == "/feeds/shop"
+            assert "Checkout API" not in named.inner_text("#list")
+            named.close()
             page.click('button[data-group="up"]')
             assert page.locator("#list .row:visible").count() == 1
             page.fill("#search", "PRIVATE")
             assert "No matches" in page.inner_text("#match")
             page.click("#clearFilters")
+            page.keyboard.press("/")
+            assert page.locator("#search").evaluate("el => el === document.activeElement")
             assert page.locator("#list .row:visible").count() == 2
             page.click('button[data-group="other"]')
             assert "Checkout API" in page.inner_text("#list")
@@ -85,7 +151,7 @@ with tempfile.TemporaryDirectory() as tmp:
             page.fill("#name", "Search service")
             page.fill("#url", "https://example.org/app")
             page.click("#create button")
-            page.get_by_text("Search service", exact=True).wait_for(timeout=7000)
+            page.locator("#list").get_by_text("Search service", exact=True).wait_for(timeout=7000)
             assert "first result" in page.inner_text("#guide")
             for width in (320, 375, 768, 1440):
                 page.set_viewport_size({"width": width, "height": 850})
@@ -93,6 +159,11 @@ with tempfile.TemporaryDirectory() as tmp:
                     "[...document.querySelectorAll('*')].filter(x=>x.getBoundingClientRect().right>innerWidth).map(x=>x.id||x.tagName)"
                 )
             page.fill("#search", "catalog")
+            page.click("#replayPanel summary")
+            page.select_option("#replayMonitor", "1")
+            page.click("#replayForm button")
+            page.locator("#replaySummary").filter(has_text="3 samples").wait_for(timeout=7000)
+            page.click("#replayPanel summary")
             page.click("#rulePanel summary")
             page.fill("#ruleName", "Checkout")
             page.fill("#episodes", "4")
@@ -134,23 +205,24 @@ with tempfile.TemporaryDirectory() as tmp:
             page.click("#refresh")
             page.wait_for_selector("#open strong")
             assert page.locator("#list .row").first.locator("strong").first.inner_text() == "Checkout API"
+            for mode, first in (("name", "Catalog"), ("state", "Checkout API")):
+                page.select_option("#sortBy", mode)
+                page.locator("#list .row").first.get_by_text(first, exact=True).wait_for(timeout=7000)
             page.locator("#addPanel summary").click()
             page.locator("#rulePanel summary").click()
             page.evaluate("document.getElementById('diagnostics').open=false")
             if path := os.getenv("PW_SCREENSHOT"):
                 page.screenshot(path=path, full_page=True)
             violations.extend(accessibility(page, "admin") or [])
-            page.select_option("#theme", "dark")
+            page.click("#theme")
             page.wait_for_selector("body.dark")
             violations.extend(accessibility(page, "dark") or [])
             page.emulate_media(color_scheme="light")
             assert page.locator("body.dark").count() == 1
-            page.select_option("#theme", "system")
+            page.click("#theme")
             page.wait_for_selector("body:not(.dark)")
             page.emulate_media(color_scheme="dark")
-            page.wait_for_selector("body.dark")
-            page.select_option("#theme", "light")
-            page.wait_for_selector("body:not(.dark)")
+            assert page.locator("body.dark").count() == 0
             page.emulate_media(color_scheme="light")
             page.click("#logout")
             assert not page.inner_text("#list")
@@ -165,7 +237,7 @@ with tempfile.TemporaryDirectory() as tmp:
             assert not page.inner_text("#open")
             page.set_viewport_size({"width": 375, "height": 800})
             page.goto(url + "/status")
-            page.get_by_text("Catalog", exact=False).wait_for(timeout=7000)
+            page.locator("#list").get_by_text("Catalog", exact=False).wait_for(timeout=7000)
             assert page.is_hidden("#filters")
             assert page.is_hidden("#guide")
             assert "Checkout API" not in page.inner_text("body")
@@ -183,6 +255,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 for key, value in [
                     ("Home", "0"),
                     ("ArrowLeft", "0"),
+                    ("PageUp", "10"),
+                    ("PageDown", "0"),
                     ("ArrowRight", "1"),
                     ("End", "95"),
                     ("ArrowRight", "95"),

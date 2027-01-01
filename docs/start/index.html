@@ -1,49 +1,453 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PulseWatch | Self-hosted uptime monitoring for APIs and websites</title>
-<meta name="description" content="Monitor APIs, heartbeat jobs and TLS certificates with Python and Docker. Simulate downtime and recovery without signing in. MIT licensed.">
+<html lang="en" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PulseWatch · Self-hosted uptime monitoring that explains every alert</title>
+<meta name="description" content="Open-source, self-hosted monitoring for websites, APIs and scheduled jobs. PulseWatch confirms failures before alerting, records why each incident opened and lets you replay alert rules against recorded checks.">
 <link rel="canonical" href="https://naninetha05.github.io/pulsewatch-monitoring/start/">
-<meta property="og:title" content="PulseWatch • Catch outages and follow recovery">
-<meta property="og:type" content="website"><meta property="og:image" content="https://naninetha05.github.io/pulsewatch-monitoring/social.png">
+<meta name="theme-color" content="#f3f0e8">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="PulseWatch">
+<meta property="og:title" content="PulseWatch · Monitoring that explains every alert">
+<meta property="og:description" content="Self-hosted checks, confirmed incidents, recorded explanations and alert-rule replay. MIT licensed.">
 <meta property="og:url" content="https://naninetha05.github.io/pulsewatch-monitoring/start/">
-<meta property="og:description" content="Try an outage simulation. Explore a self-hosted uptime monitor built with FastAPI.">
-<meta name="twitter:card" content="summary_large_image"><link rel="icon" href="../logo.svg">
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f2f6f4;color:#0c3034;font:16px/1.55 system-ui,sans-serif}
-header,section,footer{width:min(1130px,90%);margin:auto}header,nav,.brand,.launch,footer{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
-header,footer{justify-content:space-between;padding:22px 0}header{border-bottom:1px solid #cbdbd6}
-a{color:#066452;font-weight:650;text-underline-offset:4px}.brand{font-size:22px;font-weight:770;letter-spacing:-1px;gap:9px}
-nav a{text-decoration:none}nav a:hover{text-decoration:underline}
-.hero,.pair{display:grid;grid-template-columns:1fr 1.09fr;align-items:center;gap:5%;padding:72px 0}
-h1,h2,h3{letter-spacing:-.05em;line-height:1.09;margin:14px 0}h1{font-size:clamp(45px,5vw,72px)}h2{font-size:clamp(32px,4vw,46px)}h3{font-size:23px}
-p{color:#405d60;font-size:18px}.kicker{color:#086451;font-size:12px;font-weight:750;letter-spacing:2px}
-.cta{display:inline-block;background:#086552;color:white;border-radius:10px;padding:14px 21px;text-decoration:none}.cta:hover{background:#0c3b38}
-.launch{margin:28px 0 16px}.preview{background:#10383c;border-radius:24px;padding:18px;box-shadow:0 18px 42px #18362722}
-.preview img{width:100%;display:block;border-radius:10px}small{font-size:14px;color:#496965}
-.band{background:#092d33;color:white}.band p{color:#bed6d5}.band a{color:#75e3bd}.band .kicker{color:#75e3bd}
-video{display:block;max-width:100%;width:284px;margin:auto;border-radius:18px;border:1px solid #376163}
-ol{padding-left:22px}li{margin:20px 0}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:28px 0}
-article{padding:24px;border:1px solid #d5e2de;border-radius:16px;background:white}article p{font-size:16px}.community{padding:72px 0}
-footer{border-top:1px solid #cbdbd6}summary{cursor:pointer;font-weight:700}details{margin:22px 0}
-@media(max-width:820px){.hero,.pair,.cards{grid-template-columns:1fr;gap:24px}.hero,.pair,.community{padding:40px 0}nav{font-size:14px;gap:14px}.preview{padding:9px}}
-</style></head>
-<body><header><div class="brand"><img src="../logo.svg" width="35" height="35" alt="">PulseWatch</div>
-<nav><a href="../">Demo</a><a href="../alerts.html">Try alert rules</a><a href="#contribute">Contribute</a><a href="https://github.com/naninetha05/pulsewatch-monitoring">GitHub ↗</a></nav></header>
-<main><section class="hero"><div><div class="kicker">SELF-HOSTED UPTIME MONITORING</div>
-<h1>Know when your API goes down.</h1><p>Check websites, scheduled jobs and certificates. Get notified when a service fails and see when it recovers.</p>
-<div class="launch"><a class="cta" href="../#dashboard">Try the demo →</a><a href="https://github.com/naninetha05/pulsewatch-monitoring#first-check-with-docker">Docker quickstart ↗</a><a href="https://github.com/naninetha05/pulsewatch-monitoring#start-locally">Manual Python setup ↗</a></div>
-<small>MIT license · No account needed for the simulation</small></div>
-<a class="preview" href="../"><img src="../dashboard.png" alt="Open the simulated dashboard showing four services and a latency chart" width="1260" height="1100" style="height:auto"></a></section>
-<div class="band"><section class="pair"><div><div class="kicker">30-SECOND WALKTHROUGH</div><h2>Follow a checkout outage.</h2>
-<ol><li>Choose Checkout API in the <a href="../">browser demo</a> and simulate an outage.</li><li>Switch to Public status to see what visitors would see after two failed checks.</li><li>Return to the dashboard and restore the service. The timeline keeps the incident marked as resolved.</li></ol>
-<p>The demo uses sample data. Self-host PulseWatch with SQLite or PostgreSQL to check your own services.</p>
-<a href="https://github.com/naninetha05/pulsewatch-monitoring/blob/main/OPERATIONS.md">Configure notifications and workers ↗</a></div>
-<video controls muted playsinline preload="metadata" aria-label="Silent captioned PulseWatch demonstration" src="../pulsewatch.mp4"></video></section></div>
-<section id="contribute" class="community"><div class="kicker">OPEN SOURCE</div><h2>Make your first contribution.</h2>
-<div class="cards"><article><h3>Help a new user</h3><p>Write an example, check a setup instruction or suggest clearer wording.</p><a href="https://github.com/naninetha05/pulsewatch-monitoring/labels/documentation">Documentation tasks ↗</a></article>
-<article><h3>Write a test</h3><p>Try a small Python issue with a local database and simulated providers.</p><a href="https://github.com/naninetha05/pulsewatch-monitoring/labels/good%20first%20issue">Good first issues ↗</a></article>
-<article><h3>Share feedback</h3><p>Which part of setup took longest? Tell us about your first monitor.</p><a href="https://github.com/naninetha05/pulsewatch-monitoring/discussions">Join Discussions ↗</a></article></div>
-<details><summary>How do I contribute code?</summary><p>Comment on an open task, fork the repository, and send one focused pull request. The <a href="https://github.com/naninetha05/pulsewatch-monitoring/blob/main/CONTRIBUTING.md">contributor guide</a> explains how to test it.</p></details>
-<details><summary>Does it require a paid cloud service?</summary><p>You can run the software on hardware you already have. Hosting, notification and optional AI providers may charge for their services.</p></details>
-<a class="cta" href="https://github.com/naninetha05/pulsewatch-monitoring">View or star on GitHub ↗</a></section></main>
-<footer><strong>PulseWatch · MIT</strong><a href="../#status">Public status preview</a><a href="https://github.com/naninetha05/pulsewatch-monitoring/blob/main/ROADMAP.md">Roadmap</a></footer></body></html>
+<meta property="og:image" content="https://naninetha05.github.io/pulsewatch-monitoring/og.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="PulseWatch incident record: two consecutive problems, unexpected HTTP 503, recovery confirmed.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+<link rel="preload" href="../assets/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../assets/fonts/plex-sans-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/pw.css">
+<link rel="stylesheet" href="home.css?v=3.0-rc4">
+<link rel="stylesheet" href="tour.css">
+<script defer src="theme.js?v=5"></script>
+<script defer src="tour.js"></script>
+<script defer src="../assets/site.js"></script>
+<script defer src="home.js?v=3.0-rc4"></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"PulseWatch","applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows (Docker or Python 3.12+)","license":"https://opensource.org/licenses/MIT","url":"https://naninetha05.github.io/pulsewatch-monitoring/start/","codeRepository":"https://github.com/naninetha05/pulsewatch-monitoring","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<link rel="stylesheet" href="../assets/theme.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-head">
+ <div class="wrap">
+  <a class="brand" href="./" aria-label="PulseWatch home"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="5" fill="#15171a"/><path d="M4 17.5h6l2.6-7 4.6 13 3-8.6 1.6 2.6H28" fill="none" stroke="#f3f0e8" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="21.8" cy="17.5" r="2.6" fill="#e0541f"/></svg>PulseWatch</a>
+  <nav class="nav" id="nav" aria-label="Primary">
+   <a href="#tour">Tour</a>
+   <a href="../">Live demo</a>
+   <a href="../alerts.html">Alert simulator</a>
+   <a href="#product">Product</a>
+   <a href="#docs">Docs</a>
+   <a href="#contribute">Contribute</a>
+  </nav>
+  <div class="head-cta">
+   <button class="btn small quiet" id="theme" aria-label="Colour theme">Dark</button>
+   <a class="btn small quiet hide-sm" href="https://github.com/naninetha05/pulsewatch-monitoring">GitHub <span aria-hidden="true">↗</span></a>
+   <a class="btn small primary" href="#install">Install</a>
+   <button class="btn small quiet nav-toggle" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+  </div>
+ </div>
+</header>
+
+<main id="main">
+<section class="hero" aria-labelledby="hero-title">
+ <div class="wrap hero-grid">
+  <div class="hero-copy">
+   <p class="eyebrow"><span class="dot live" aria-hidden="true"></span> Open source · MIT · Self-hosted</p>
+   <h1 id="hero-title">Uptime monitoring that explains every alert.</h1>
+   <p class="lede">Monitor websites, APIs and scheduled jobs on your own server. PulseWatch confirms failures before paging you and records why each incident opened and closed.</p>
+   <div class="hero-actions">
+    <a class="btn signal" href="#console">Simulate an outage and recovery <span class="arrow" aria-hidden="true">↓</span></a>
+    <a class="btn" href="#install">Docker quickstart</a>
+   </div>
+   <p class="release"><span class="tag warn">v3.0.0</span> <span><a href="https://github.com/naninetha05/pulsewatch-monitoring/releases">Release history ↗</a></span></p>
+  </div>
+
+  <!-- FIG. 01 — the signature simulation. Everything here is synthetic and local. -->
+  <figure class="con console" id="console" aria-labelledby="console-title">
+   <div class="con-bar">
+    <p class="fig" id="console-title"><b>FIG. 01</b> Checkout API · simulated incident</p>
+    <div class="con-bar-right">
+     <p id="signal" class="state ok" role="status" aria-live="polite">Healthy · All checks passing</p>
+     <button type="button" class="ghost" id="watch">Replay</button>
+     <button type="button" class="ghost" id="pause" aria-pressed="false">Pause motion</button>
+    </div>
+   </div>
+
+   <div class="compact-flow" aria-hidden="true">Worker <span>→</span> Checkout <span>→</span> Alerts</div>
+   <div class="con-body">
+    <div class="topo-wrap">
+     <svg class="topo" viewBox="0 16 576 218" aria-hidden="true" focusable="false">
+      <g class="grid-lines"><path d="M0 62H560M0 125H560M0 188H560M140 0V250M280 0V250M420 0V250"/></g>
+      <g class="links">
+       <path id="l-store" class="link" d="M92 125C170 125 170 52 250 52"/>
+       <path id="l-check" class="link" d="M92 125H250"/>
+       <path id="l-search" class="link" d="M92 125C170 125 170 198 250 198"/>
+       <path id="l-queue" class="link idle" d="M368 125H392"/>
+       <path id="l-hook" class="link idle" d="M478 125C490 125 490 82 512 82"/>
+       <path id="l-slack" class="link idle" d="M478 125C490 125 490 168 512 168"/>
+      </g>
+      <g class="node"><rect x="20" y="103" width="72" height="44" rx="4"/><text x="56" y="122">worker</text><text x="56" y="138" class="sub">leased</text></g>
+      <g class="node svc" id="n-store"><rect x="250" y="32" width="118" height="40" rx="4"/><circle cx="264" cy="52" r="4"/><text x="306" y="56">Storefront</text></g>
+      <g class="node svc" id="n-check"><rect x="250" y="105" width="118" height="40" rx="4"/><circle cx="264" cy="125" r="4"/><text x="306" y="129">Checkout</text></g>
+      <g class="node svc" id="n-search"><rect x="250" y="178" width="118" height="40" rx="4"/><circle cx="264" cy="198" r="4"/><text x="306" y="202">Search</text></g>
+      <g class="node" id="n-queue"><rect x="392" y="105" width="86" height="40" rx="4"/><text x="435" y="122">delivery</text><text x="435" y="138" class="sub">queue</text></g>
+      <g class="node ch" id="n-hook"><rect x="512" y="66" width="54" height="32" rx="4"/><text x="539" y="86">hook</text></g>
+      <g class="node ch" id="n-slack"><rect x="512" y="152" width="54" height="32" rx="4"/><text x="539" y="172">slack</text></g>
+     </svg>
+    </div>
+
+    <div class="readout">
+     <div class="metrics">
+      <div><span class="k">Latest</span><b id="m-latest">182 ms</b></div>
+      <div><span class="k">Status</span><b id="m-code">200</b></div>
+      <div><span class="k">Opens after</span><b>2 checks</b></div>
+     </div>
+     <svg class="chart" id="chart" viewBox="0 0 600 170" preserveAspectRatio="none" role="img" ><title id="chart-label">Checkout API response time</title></svg>
+     <label class="scrub">Inspect check <output id="reading" for="seek"></output>
+      <input type="range" id="seek" min="0" max="23" value="23" aria-label="Inspect a response time">
+     </label>
+     <div class="chart-axis"><span id="axis-start">13:38</span><span class="thr">--- slow threshold 1,000 ms</span><span id="axis-end">14:01</span></div>
+     <p class="decision"><span class="k">Decision</span> <span id="decision">Healthy. No open incident.</span></p>
+    </div>
+   </div>
+
+   <div class="con-logs">
+    <div>
+     <h2 class="fig">Incident timeline</h2>
+     <ol id="timeline" class="log"></ol>
+    </div>
+    <div>
+     <h2 class="fig">Notification delivery</h2>
+     <ol id="deliveries" class="log"><li class="empty">No notifications. Nothing has been confirmed.</li></ol>
+    </div>
+   </div>
+
+   <div class="con-controls">
+    <button type="button" class="btn signal" id="scenario">Simulate an outage</button>
+    <button type="button" class="btn con-btn" id="blip">Inject one failed check</button>
+    <p class="muted">Simulated data. One check per minute, compressed. Nothing leaves your browser.</p>
+   </div>
+   <details class="table-alt">
+    <summary>Show recorded checks as a table</summary>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Recent checks"><table><caption class="sr">Simulated Checkout API checks, newest last</caption><thead><tr><th scope="col">Time (UTC)</th><th scope="col">HTTP</th><th scope="col">Latency</th><th scope="col">Result</th></tr></thead><tbody id="check-rows"></tbody></table></div>
+   </details>
+   <div class="sr" id="announce" aria-live="polite"></div>
+  </figure>
+   <ul class="hero-facts" aria-label="At a glance">
+    <li><b>For</b> developers and operators who run their own services</li>
+    <li><b>Runs on</b> Docker Compose with PostgreSQL, or Python with SQLite</li>
+    <li><b>Data</b> stays in your database. No hosted service</li>
+   </ul>
+ </div>
+</section>
+
+<section class="sec" id="tour" aria-labelledby="tour-title">
+ <div class="wrap">
+  <div class="sec-head reveal">
+   <div><p class="fig">Product tour · Browser sandbox</p><h2 id="tour-title">What would wake you up?</h2></div>
+   <p>Give a test service a name. Choose how many consecutive failures should open an incident. All checks are synthetic. Nothing is saved or sent.</p>
+  </div>
+  <div class="workbench">
+   <form id="lab">
+    <label>Monitor name<input id="service" required maxlength="40" value="Orders API" pattern=".*&#92;S.*"></label>
+    <label>Open an incident after<select id="limit"><option value="1">1 failed check</option><option selected value="2">2 failed checks</option><option value="3">3 failed checks</option></select></label>
+    <button class="btn primary">Add test monitor</button>
+    <p class="note">One successful check closes an open incident. Adding a monitor replaces the current sandbox history.</p>
+   </form>
+   <div class="con lab-panel">
+    <h3 id="lab-title">No monitor yet</h3>
+    <p role="status" id="lab-result">Add a test monitor to begin.</p>
+    <div class="lab-buttons">
+     <button class="btn signal" id="fail" disabled>Fail check</button>
+     <button class="btn con-btn" id="pass" disabled>Recover</button>
+    </div>
+    <p class="fig">Public status preview</p><p id="public-result">No published service</p>
+    <p class="fig">Recent checks &amp; simulated notifications</p><ol id="events"></ol>
+   </div>
+  </div>
+  <div class="preview">
+   <div class="preview-bar"><h3>Interactive dashboard</h3><a href="../">Open full screen ↗</a></div>
+   <p class="note">Sample services · Select a service, simulate an outage and restore it. Reload to reset.</p>
+   <iframe loading="lazy" title="Interactive PulseWatch dashboard with sample data" data-src="../index.html"></iframe>
+  </div>
+  <nav class="trail" aria-label="Explore product views">
+   <a href="../">Dashboard</a><a href="#tour">Monitors</a><a href="#console">Incidents</a><a href="#delivery">Notifications</a><a href="../#status">Status page</a><button id="report" class="btn small quiet" disabled>Download test CSV</button>
+  </nav>
+ </div>
+</section>
+
+<section class="sec" id="product" aria-labelledby="explain-title">
+ <div class="wrap">
+  <div class="sec-head reveal">
+   <div><p class="fig"><b>FIG. 02</b> Explainable incidents</p><h2 id="explain-title">Every incident records its reason.</h2></div>
+   <p>When a check fails, PulseWatch waits for a confirmation before opening an incident. By default that is two consecutive problems. Each transition stores the rule that fired and the sample that caused it. The dashboard shows the reason, and public pages leave it out.</p>
+  </div>
+  <div class="explain-grid">
+   <article class="sheet reveal" aria-label="Example incident record">
+    <div class="sheet-head"><span>Incident #1042</span><span class="tag ok">Resolved</span></div>
+    <dl class="record">
+     <dt>monitor</dt><dd>Checkout API</dd>
+     <dt>opened</dt><dd>14:04:00 UTC · <span class="tag bad">critical</span></dd>
+     <dt>because</dt><dd>2 consecutive problems: Unexpected HTTP 503</dd>
+     <dt>held</dt><dd>14:03:00 · 1 of 2 consecutive problems (slow, 1,240 ms)</dd>
+     <dt>closed</dt><dd>14:06:00 · Recovery confirmed after 1 healthy check(s). Latest http: 200, 164 ms</dd>
+    </dl>
+   </article>
+   <div class="cols ruled reveal">
+    <div><h3>Confirmation before paging</h3><p>A single failed check is recorded but only holds the decision. You can set confirmation and recovery counts for each monitor by name, add a short recheck between 10 and 20 seconds, or alert on a failure ratio.</p></div>
+    <div><h3>Recurring and correlated failures</h3><p>Detect separate outages inside a rolling window, such as three HTTP 503s in an hour, even when every retry succeeds. Monitors in an explicit group can match failures across endpoints.</p></div>
+    <div><h3>Severity changes stay one incident</h3><p>A slow response opens a warning. If it later fails, the incident is escalated, not duplicated. Stale monitors with no samples for three intervals are flagged too.</p></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="sec" id="replay" aria-labelledby="replay-title">
+ <div class="wrap">
+  <div class="sec-head reveal">
+   <div><p class="fig"><b>FIG. 03</b> Historical rule replay</p><h2 id="replay-title">Try a rule on last week's checks before you change it.</h2></div>
+   <p>Replay runs the same decision function as the worker over up to seven days of recorded samples, then shows the incidents the new settings would have opened. It writes nothing and contacts no provider.</p>
+  </div>
+  <div class="replay sheet reveal">
+   <div class="sheet-head"><span>Replay · Checkout API · 8 recorded checks</span><span id="replay-count" class="tag">1 incident</span></div>
+   <div class="replay-body">
+    <form class="replay-controls" id="replay-form">
+     <label>Open after
+      <select id="r-open"><option value="1">1 failure</option><option value="2" selected>2 consecutive failures</option><option value="3">3 consecutive failures</option></select>
+     </label>
+     <label>Close after
+      <select id="r-close"><option value="1">1 healthy check</option><option value="2" selected>2 healthy checks</option></select>
+     </label>
+    </form>
+    <ol class="strip" id="strip" aria-label="Recorded checks with replayed decisions">
+     <li>503</li><li>200</li><li>503</li><li>200</li><li>503</li><li>503</li><li>200</li><li>200</li>
+    </ol>
+    <p class="replay-out" id="replay-out" role="status">With the current rule, one incident opens at check 6 and closes at check 8.</p>
+   </div>
+   <p class="note replay-note">The replay API accepts 1–7 days and up to 60,000 samples, and returns the latest 100 transitions. It cannot recreate checks that never ran, quiet hours or provider delivery. This sequence matches the project's replay test.</p>
+  </div>
+ </div>
+</section>
+
+<section class="sec" id="delivery" aria-labelledby="delivery-title">
+ <div class="wrap">
+  <div class="sec-head reveal">
+   <div><p class="fig"><b>FIG. 04</b> Notification delivery</p><h2 id="delivery-title">A delivery queue you can inspect.</h2></div>
+   <p>Notifications wait in the database until a provider accepts them. Admins can read each delivery's attempts, errors and next retry. Secrets and message text stay out of the history.</p>
+  </div>
+  <div class="cols two">
+   <ol class="lifecycle reveal" aria-label="Delivery lifecycle">
+    <li><span class="tag">claimed</span><p>A worker leases one delivery before any network call, so two workers never send it at once.</p></li>
+    <li><span class="tag warn">retry</span><p>Failures back off exponentially with jitter, capped at one hour. <code>Retry-After</code> is honoured. Retries stop after 24 hours or 50 attempts.</p></li>
+    <li><span class="tag">deferred</span><p>Quiet hours in the channel's own time zone hold warnings. Critical alerts bypass quiet hours by default.</p></li>
+    <li><span class="tag ok">accepted</span><p>The provider accepted the message. Webhooks receive a stable <code>Idempotency-Key</code>, email a stable Message-ID and PagerDuty a per-incident dedup key.</p></li>
+   </ol>
+   <div class="reveal">
+    <table class="spec">
+     <caption class="sr">Notification capabilities</caption>
+     <tr><th scope="row">Providers</th><td>HTTPS webhook, Slack, Discord, Telegram, SMTP email, Microsoft Teams, PagerDuty, Gotify, ntfy</td></tr>
+     <tr><th scope="row">Routing</th><td>Minimum severity per channel, reminders, escalation delay, quiet hours with minute precision</td></tr>
+     <tr><th scope="row">Recovery</th><td>Resolution notices follow the first notice. An outage that recovers during quiet time produces a summary</td></tr>
+     <tr><th scope="row">Credentials</th><td>Stored encrypted with your Fernet key. Private network destinations are refused unless you allow them</td></tr>
+     <tr><th scope="row">Guarantee</th><td>At least once. A timeout after acceptance can repeat a message, so deduplicate webhooks by key</td></tr>
+    </table>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="sec" id="status" aria-labelledby="status-title">
+ <div class="wrap">
+  <div class="sec-head reveal">
+   <div><p class="fig"><b>FIG. 05</b> Public status pages</p><h2 id="status-title">Tell customers what's happening, not how your stack works.</h2></div>
+   <p>Publish up to 32 independent status pages, each with its own brand, monitors and optional custom domain. Each page includes an RSS feed and optional confirmed email subscriptions. Internal explanations, target URLs and incident IDs stay private.</p>
+  </div>
+  <div class="status-grid">
+   <div class="status-mock sheet reveal" aria-label="Example status page">
+    <div class="sheet-head"><span>status.example.com</span><span>Last 30 days</span></div>
+    <div class="status-body">
+     <p class="status-line"><span class="dot" aria-hidden="true"></span> Partial outage resolved · Checkout</p>
+     <ul>
+      <li><span>Storefront</span><span class="bars" aria-hidden="true"></span><span>100%</span></li>
+      <li><span>Checkout</span><span class="bars has-gap" aria-hidden="true"></span><span>99.86%</span></li>
+      <li><span>Search</span><span class="bars" aria-hidden="true"></span><span>100%</span></li>
+     </ul>
+     <p class="note">Maintenance · Sun 02:00 UTC · Database upgrade</p>
+    </div>
+   </div>
+   <div class="cols ruled reveal">
+    <div><h3>Scheduled maintenance</h3><p>Windows pause checks and incident transitions, and can repeat on a fixed UTC schedule. A public note explains the window.</p></div>
+    <div><h3>Honest uptime</h3><p>Uptime is the share of successful samples. Samples taken during maintenance are excluded. PulseWatch does not claim time-weighted availability.</p></div>
+    <div><h3>See it</h3><p><a href="../#status">Open the public status demo <span class="arrow" aria-hidden="true">→</span></a></p></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="sec" id="checks" aria-labelledby="checks-title">
+ <div class="wrap">
+  <div class="sec-head reveal">
+   <div><p class="fig"><b>FIG. 06</b> Checks</p><h2 id="checks-title">Probe what matters, only where you approved.</h2></div>
+   <p>Workers only contact targets listed in an operator-controlled policy file. You can preview a monitor's policy as an admin before granting it. Every probe runs under a time limit and reads at most 1 MiB of the response body.</p>
+  </div>
+  <table class="spec reveal">
+   <caption class="sr">Supported check types</caption>
+   <tr><th scope="row">HTTP(S)</th><td>GET or POST, headers, accepted status ranges, required or forbidden text, nested JSON values, content hash, exact redirect approval, HTTP or SOCKS5 proxy</td></tr>
+   <tr><th scope="row">TCP</th><td>Connection, plus Redis PING and PostgreSQL handshake</td></tr>
+   <tr><th scope="row">DNS</th><td>A and AAAA records with an optional expected address</td></tr>
+   <tr><th scope="row">TLS and domain</th><td>Certificate expiry and RDAP domain expiry with a warning period</td></tr>
+   <tr><th scope="row">Heartbeat</th><td>Scheduled jobs ping with a dedicated token, at intervals of up to 31 days with a grace period</td></tr>
+   <tr><th scope="row">WebSocket, Docker</th><td>Upgrade handshake validation and container inspect for running and healthy state</td></tr>
+   <tr><th scope="row">ICMP</th><td>Uses the host ping utility, which must be available to the worker</td></tr>
+  </table>
+ </div>
+</section>
+
+<section class="sec" id="security" aria-labelledby="security-title">
+ <div class="wrap">
+  <div class="sec-head reveal">
+   <div><p class="fig"><b>FIG. 07</b> Security and operations</p><h2 id="security-title">Your monitoring data stays on your server.</h2></div>
+   <p>PulseWatch has no hosted component and no telemetry. You choose SQLite on one machine or PostgreSQL shared by several workers. Leases make sure each check runs once per interval.</p>
+  </div>
+  <div class="cols three">
+   <div class="ruled reveal"><div><h3>Access control</h3><p>Admin, editor and viewer roles. Expiring API keys, optional TOTP, revocable 30-minute sessions and an audit log of changes.</p></div></div>
+   <div class="ruled reveal"><div><h3>Safe defaults</h3><p>Compose binds to localhost, runs read-only containers with all capabilities dropped, and requires a 24-character key. HTTPS enforcement is one setting.</p></div></div>
+   <div class="ruled reveal"><div><h3>Diagnostics</h3><p>Admins see worker heartbeat age, overdue checks, queued and failed deliveries. Prometheus metrics require a dedicated token or the admin key.</p></div></div>
+   <div class="ruled reveal"><div><h3>Backups with rehearsal</h3><p>For SQLite, take an integrity-checked snapshot and rehearse a restore into a temporary database. For PostgreSQL, use pg_dump as documented.</p></div></div>
+   <div class="ruled reveal"><div><h3>Retention you can preview</h3><p>Count rows a retention run would delete, with the cutoff printed, before anything is removed.</p></div></div>
+   <div class="ruled reveal"><div><h3>No secrets in logs</h3><p>Probe and delivery errors store the error type, never exception text that could hold URLs, tokens or headers.</p></div></div>
+  </div>
+ </div>
+</section>
+
+<section class="sec install" id="install" aria-labelledby="install-title" tabindex="-1">
+ <div class="wrap">
+  <div class="sec-head reveal">
+   <div><p class="fig"><b>FIG. 08</b> Install</p><h2 id="install-title">Your first check in a few minutes.</h2></div>
+   <p>The quickstart generates private secrets, builds the image from your checkout, starts PostgreSQL, the API and a worker, and waits for a real HTTP 200 from the bundled health check. It refuses to overwrite an existing configuration.</p>
+  </div>
+  <div class="tabs reveal">
+   <div role="tablist" aria-label="Installation method">
+    <button role="tab" id="t-docker" aria-controls="p-docker" aria-selected="true">Docker, one command</button>
+    <button role="tab" id="t-compose" aria-controls="p-compose" aria-selected="false">Docker only</button>
+    <button role="tab" id="t-python" aria-controls="p-python" aria-selected="false">Python + SQLite</button>
+   </div>
+   <div role="tabpanel" id="p-docker" aria-labelledby="t-docker" tabindex="0">
+    <label class="platform">Docker quickstart for
+    <select id="platform"><option>Windows</option><option>Linux</option><option>macOS</option></select></label>
+    <p id="shell" class="note" role="status">PowerShell · Start Docker Desktop and check that Git and the Python launcher are installed.</p>
+    <div class="code"><button class="copy" type="button" data-copy="c-docker">Copy</button><pre id="c-docker"><span class="p">$ </span>git clone https://github.com/naninetha05/pulsewatch-monitoring.git
+<span class="p">$ </span>cd pulsewatch-monitoring
+<span class="p">$ </span><span id="launcher">py</span> quickstart.py</pre></div>
+    <p class="note">Needs Docker with Compose v2, Python 3.12 or 3.13 and a free port 8000. Then open http://127.0.0.1:8000 and sign in with <code>PULSEWATCH_API_KEY</code> from <code>.env</code>. <a href="https://github.com/naninetha05/pulsewatch-monitoring#first-check-with-docker">Full Docker guide ↗</a></p>
+   </div>
+   <div role="tabpanel" id="p-compose" aria-labelledby="t-compose" tabindex="0" hidden>
+    <div class="code"><button class="copy" type="button" data-copy="c-compose">Copy</button><pre id="c-compose"><span class="p">$ </span>docker compose -f bootstrap.yaml run --rm init
+<span class="p">$ </span>docker compose up --build -d --wait</pre></div>
+    <p class="note">Run from a fresh checkout. The initializer refuses an existing <code>.env</code>. On Linux add <code>--user "$(id -u):$(id -g)"</code> after <code>--rm</code>. <a href="https://github.com/naninetha05/pulsewatch-monitoring#alternative-without-host-python">Guide ↗</a></p>
+   </div>
+   <div role="tabpanel" id="p-python" aria-labelledby="t-python" tabindex="0" hidden>
+    <div class="code"><button class="copy" type="button" data-copy="c-python">Copy</button><pre id="c-python"><span class="p">$ </span>python -m pip install -r requirements.txt
+<span class="p">$ </span>python -m alembic upgrade head
+<span class="p">$ </span>python -m uvicorn app.main:app
+<span class="c"># second terminal, after creating a monitor</span>
+<span class="p">$ </span>python -m app.worker --allow http://127.0.0.1:8000/health</pre></div>
+    <p class="note">Create a private <code>.env</code> first as shown in the README. <a href="https://github.com/naninetha05/pulsewatch-monitoring#start-locally">Python guide ↗</a></p>
+   </div>
+  </div>
+  <details class="help"><summary>Verify your first Docker quickstart check or troubleshoot startup</summary>
+    <p>Look for “Local API returned HTTP 200.” Sign in locally and confirm a recent successful sample for Local API. If setup stops, keep your .env private. Check <code>docker compose ps -a</code> and <code>docker compose logs worker</code>. Free port 8000 and restart an initialized stack with <code>docker compose up -d</code>.</p>
+  </details>
+  <ol class="milestones reveal" aria-label="First-run milestones">
+   <li><b>1</b><span>A scheduled check reaches <em>Up</em></span></li>
+   <li><b>2</b><span>A notification channel sends a test</span></li>
+   <li><b>3</b><span>An outage and its recovery reach your destination. <a href="https://github.com/naninetha05/pulsewatch-monitoring/blob/main/FIRST_ALERT.md">First alert walkthrough ↗</a></span></li>
+  </ol>
+  <p class="note">The quickstart builds the current checkout locally. Published container images for v3.0.0 do not exist yet.</p>
+ </div>
+</section>
+
+<section class="sec" id="docs" aria-labelledby="docs-title">
+ <div class="wrap">
+  <div class="sec-head reveal">
+   <div><p class="fig"><b>FIG. 09</b> Documentation</p><h2 id="docs-title">Read before you run it in production.</h2></div>
+   <p>The guides explain what PulseWatch does and its limits, including what uptime means and where delivery can repeat.</p>
+  </div>
+  <ul class="doc-list reveal">
+   <li><a href="https://github.com/naninetha05/pulsewatch-monitoring#readme"><b>README</b><span>Setup, feature matrix and what each result means</span></a></li>
+   <li><a href="https://github.com/naninetha05/pulsewatch-monitoring/blob/main/OPERATIONS.md"><b>Operations</b><span>Policies, roles, alert rules, backups, upgrades</span></a></li>
+   <li><a href="https://github.com/naninetha05/pulsewatch-monitoring/blob/main/FIRST_ALERT.md"><b>First alert</b><span>From a green check to a verified notification</span></a></li>
+   <li><a href="https://github.com/naninetha05/pulsewatch-monitoring/blob/main/SECURITY.md"><b>Security</b><span>Reporting vulnerabilities</span></a></li>
+   <li><a href="https://github.com/naninetha05/pulsewatch-monitoring/blob/main/CHANGELOG.md"><b>Changelog</b><span>Release notes and upgrade steps</span></a></li>
+   <li><a href="https://github.com/naninetha05/pulsewatch-monitoring/blob/main/ROADMAP.md"><b>Roadmap</b><span>What is planned and what needs validation</span></a></li>
+  </ul>
+ </div>
+</section>
+
+<section class="sec" aria-labelledby="proof-title">
+ <div class="wrap">
+  <h2 id="proof-title">Check the evidence.</h2>
+  <p>Inspect workflow results by commit. The default branch can differ from this local preview.</p>
+  <div class="trail"><a href="https://github.com/naninetha05/pulsewatch-monitoring/actions/workflows/ci.yml">CI runs</a><a href="https://github.com/naninetha05/pulsewatch-monitoring/actions/workflows/security.yml">Security runs</a><a href="https://github.com/naninetha05/pulsewatch-monitoring/graphs/contributors">Contributors</a><a href="https://github.com/naninetha05/pulsewatch-monitoring/releases">Release history</a></div>
+  <dl class="results">
+   <div><dt>7-day dashboard</dt><dd>47.0 ms</dd></div>
+   <div><dt>30-day dashboard</dt><dd>57.5 ms</dd></div>
+   <div><dt>Public status</dt><dd>14.7 ms</dd></div>
+  </dl>
+  <p class="note">Median API response times across 20 requests per view. One local Windows run with SQLite, 50 monitors and one million synthetic samples. Excludes Internet transit and browser rendering.</p>
+  <details class="help"><summary>How to reproduce the benchmarks</summary><p>In a disposable checkout, run <code>python benchmark.py</code> for dashboard reads and <code>python schedule_benchmark.py</code> for 200 ten-second loopback monitors. Record your database, hardware and worker settings. Loopback results do not predict Internet latency.</p></details>
+  <button class="btn quiet" id="stats">Load public GitHub stats</button>
+  <p class="note" id="counts" role="status">Contacts GitHub only when requested.</p>
+ </div>
+</section>
+<section class="sec" id="contribute" aria-labelledby="contribute-title">
+ <div class="wrap contribute">
+  <div class="reveal">
+   <p class="fig"><b>FIG. 10</b> Open source</p>
+   <h2 id="contribute-title">Built in the open. Contributions welcome.</h2>
+   <p class="lede">PulseWatch is MIT licensed. Tests run on a temporary SQLite database in about two minutes, with no services to start.</p>
+   <div class="hero-actions">
+    <a class="btn primary" href="https://github.com/naninetha05/pulsewatch-monitoring/labels/good%20first%20issue">Good first issues</a>
+    <a class="btn" href="https://github.com/naninetha05/pulsewatch-monitoring/blob/main/CONTRIBUTING.md">Contributing guide</a>
+    <a class="btn quiet" href="https://github.com/naninetha05/pulsewatch-monitoring/discussions">Discussions</a>
+   </div>
+  </div>
+  <div class="code reveal"><button class="copy" type="button" data-copy="c-dev">Copy</button><pre id="c-dev"><span class="p">$ </span>python -m pip install -r requirements-dev.txt
+<span class="p">$ </span>ruff check .
+<span class="p">$ </span>python -m pytest -q
+<span class="c"># preview this website</span>
+<span class="p">$ </span>python -m http.server 8080 --directory docs</pre></div>
+ </div>
+</section>
+
+<section class="sec" id="faq" aria-labelledby="faq-title">
+ <div class="wrap faq-wrap">
+  <div><p class="fig"><b>FIG. 11</b> FAQ</p><h2 id="faq-title">Questions operators ask.</h2></div>
+  <div class="faq">
+   <details><summary>Where can I find stable builds?</summary><div><p>Use the latest stable tag on GitHub Releases for installation. Review the upgrade guide and back up your database before updating.</p></div></details>
+   <details><summary>Why did an alert not fire after one failed check?</summary><div><p>By default an incident opens after two consecutive problems. The first failure is recorded and shown as “1 of 2 consecutive problems”. You can change the count for each monitor, or try settings in the <a href="../alerts.html">alert simulator</a>.</p></div></details>
+   <details><summary>Can several workers share the load?</summary><div><p>Yes, with PostgreSQL. Workers claim each check with a database lease, so a check runs once per interval. SQLite is meant for a single machine.</p></div></details>
+   <details><summary>Will I ever get a duplicate notification?</summary><div><p>Possibly. Delivery is at least once: a timeout after a provider accepted a message can repeat it. Webhooks carry an idempotency key so receivers can drop repeats.</p></div></details>
+   <details><summary>Who watches the monitor?</summary><div><p>Readiness fails when no worker heartbeat is recent, the API can call a webhook when workers go quiet, and workers can ping an external watchdog URL. Run the watcher on a different host to detect host loss.</p></div></details>
+   <details><summary>Does this website contact my services?</summary><div><p>No. Every demo on this site uses synthetic data in your browser. It sends no requests, no notifications and no analytics.</p></div></details>
+  </div>
+ </div>
+</section>
+</main>
+
+<footer class="site-foot">
+ <div class="wrap">
+  <div class="foot-grid">
+   <div><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="5" fill="#15171a"/><path d="M4 17.5h6l2.6-7 4.6 13 3-8.6 1.6 2.6H28" fill="none" stroke="#f3f0e8" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="21.8" cy="17.5" r="2.6" fill="#e0541f"/></svg>PulseWatch</a><p class="muted">Self-hosted uptime monitoring that explains every alert.</p></div>
+   <div><h3>Try</h3><ul><li><a href="../">Live demo</a></li><li><a href="../#status">Status page demo</a></li><li><a href="../alerts.html">Alert simulator</a></li></ul></div>
+   <div><h3>Run</h3><ul><li><a href="#install">Install</a></li><li><a href="https://github.com/naninetha05/pulsewatch-monitoring/blob/main/OPERATIONS.md">Operations guide</a></li><li><a href="https://github.com/naninetha05/pulsewatch-monitoring/releases">Releases</a></li></ul></div>
+   <div><h3>Community</h3><ul><li><a href="https://github.com/naninetha05/pulsewatch-monitoring">GitHub</a></li><li><a href="https://github.com/naninetha05/pulsewatch-monitoring/discussions">Discussions</a></li><li><a href="https://github.com/naninetha05/pulsewatch-monitoring/blob/main/CONTRIBUTING.md">Contributing</a></li></ul></div>
+  </div>
+  <div class="foot-base"><span>MIT licensed · No tracking on this site</span><span>Demo data is simulated</span></div>
+ </div>
+</footer>
+</body>
+</html>

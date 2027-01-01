@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from cryptography.fernet import Fernet
 from sqlalchemy import create_engine, text
 
-for tag in ("v1.0.0", "v2.0.0", "v2.1.0", "v2.2.0", "v2.3.0", "v2.4.0"):
+for tag in ("v1.0.0", "v2.0.0", "v2.1.0", "v2.2.0", "v2.3.0", "v2.4.0", "v2.5.0"):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         source = root / "source"

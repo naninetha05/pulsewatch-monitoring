@@ -101,7 +101,11 @@ class Backend(httpcore.SyncBackend):
 
 
 class Transport(httpx.HTTPTransport):
-    def __init__(self):
+    def __init__(self, proxy: str | None = None):
+        if proxy:
+            super().__init__(proxy=proxy, trust_env=False)
+            self._pool._network_backend = Backend()
+            return
         self._pool = httpcore.ConnectionPool(
             ssl_context=httpx.create_ssl_context(trust_env=False), network_backend=Backend()
         )
