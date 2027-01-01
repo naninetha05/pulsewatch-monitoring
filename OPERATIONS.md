@@ -232,6 +232,42 @@ select **Refresh** and find the printed monitor name in **Incident timeline**.
 Expect `critical closed` above `critical opened`, with no open incident for
 that monitor. Stop the API when you are done.
 
+### Using linux command
+```sh
+#!/bin/bash
+
+# Read API key from .env file
+API_KEY=$(grep -E "^PULSEWATCH_API_KEY=" .env | cut -d '=' -f2-)
+
+if [ -z "$API_KEY" ]; then
+    echo "Error: PULSEWATCH_API_KEY not found in .env file"
+    read -p "Press Enter to exit..."
+    exit 1
+fi
+
+# Get first monitor ID from API
+MONITOR_ID=$(curl -sS -H "X-API-Key: ${API_KEY}" "http://localhost:8000/api/v1/monitors" | python -c "import sys, json; monitors = json.load(sys.stdin); print(monitors[0]['id'] if monitors else '')" 2>/dev/null)
+
+if [ -z "$MONITOR_ID" ]; then
+    echo "Error: No monitors found. Create a monitor first."
+    read -p "Press Enter to exit..."
+    exit 1
+fi
+
+# Post heartbeat to monitor
+if ! curl -fsS -X POST \
+-H "X-API-Key: ${API_KEY}" \
+-H "Content-Type: application/json" \
+-d '{"status_code":200,"latency_ms":0}' \
+"http://localhost:8000/api/v1/monitors/${MONITOR_ID}/metrics" > /dev/null; then
+    echo "Error: Monitor heartbeat failed for monitor ${MONITOR_ID}"
+    read -p "Press Enter to exit..."
+    exit 1
+fi
+
+echo "Heartbeat posted successfully for monitor ${MONITOR_ID}"
+read -p "Press Enter to exit..."
+```
 ## Incidents and notification channels
 
 PULSEWATCH_CONFIRMATIONS defaults to 2 consecutive unhealthy samples at any
